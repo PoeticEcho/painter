@@ -29,8 +29,9 @@ if(process.argv.includes('--check')){
  fs.mkdirSync(path.dirname(entry),{recursive:true})
  fs.writeFileSync(entry,fallback)
 }
-const files=fs.readdirSync(folder,{recursive:true}).filter(f=>!bundled.has(f)&&f!=='sw.js'&& !f.startsWith('assets/og.')&&
- (/^[^/\\]+\.(html|js|css|webmanifest|ico|webp|svg)$/.test(f)||/^(?:assets|start)[/\\]/.test(f))&&fs.statSync(path.join(folder,f)).isFile()).map(f=>f.replaceAll('\\','/')).sort()
+// Normalize Windows separators first so the og.* exclusion also applies there.
+const files=fs.readdirSync(folder,{recursive:true}).map(f=>f.replaceAll('\\','/')).filter(f=>!bundled.has(f)&&f!=='sw.js'&& !f.startsWith('assets/og.')&&
+ (/^[^/\\]+\.(html|js|css|webmanifest|ico|webp|svg)$/.test(f)||/^(?:assets|start)[/\\]/.test(f))&&fs.statSync(path.join(folder,f)).isFile()).sort()
 const worker=path.join(folder,'sw.js')
 const digests=Object.fromEntries(files.map(f=>[f,crypto.createHash('sha256').update(fs.readFileSync(path.join(folder,f))).digest('hex')]))
 const template=fs.readFileSync(worker,'utf8').replace(/^const build=.*/m,"const build='pending'").replace(/^const files=.*/m,'const files='+JSON.stringify(files)).replace(/^const digests=.*/m,'const digests='+JSON.stringify(digests))
