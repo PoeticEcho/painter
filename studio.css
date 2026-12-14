@@ -1,0 +1,66 @@
+/* Keep the brushes in their familiar positions. Extra tools live in the sheet. */
+.studioLinks{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:11px}
+.studioLinks button,.filmButtons button:not(.primary),#blend{border:1px solid #ffffff20;background:#ffffff08;min-height:47px}
+.studioLinks button:hover,.filmButtons button:not(.primary):hover,#blend:hover{background:#ffffff13}
+.studioLinks svg{width:23px;height:23px}
+#drawShapes svg{color:#b8a9fc}
+#ideas svg,#newIdea svg,#ideaHint{color:#ffcf79}
+#mixPlay svg,#blend svg{color:#86dfc0}
+#pages svg,#sheets svg{color:#ffa7b7}
+#content .studioLinks+h3{margin-top:16px}
+#content:has(.toys.stamps) .toys button{padding:9px 3px;gap:6px}
+#content:has(.toys.stamps) .toys:not(.stamps) svg{width:44px;height:44px}
+#content .toys.stamps button{padding:8px 0}
+#content #shapeFill button{min-height:43px;font-size:15px}
+#content #equal.active{color:#ffd199;background:#63412f55;border-color:#ffad78}
+.shapes{grid-template-columns:repeat(2,1fr);margin-top:14px}
+.shapes svg{width:54px;height:54px}
+#frame #shapeGuide{opacity:.83;pointer-events:none;overflow:hidden}
+#blend,#dropper{width:100%;min-height:40px;font-size:14px;margin:10px 0 0}
+#ideaPalette,#recentPalette{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:12px 0 17px}
+#ideaPalette small,#recentPalette small{grid-column:1/-1}
+#ideaPalette button,#recentPalette button{min-width:0;min-height:0;width:100%;aspect-ratio:1;border-radius:30%;box-shadow:inset 0 0 0 1px #fff3}
+#rail:has(#ideaHint:not([hidden])) #quick{max-height:calc(100% - 145px)}
+#ideaHint{border:1px solid #fbd29236;border-radius:50%;background:#ffd37814}
+.story{background:radial-gradient(ellipse at 50% 20%,var(--glow),transparent 80%),var(--night);border-radius:17px;position:relative;isolation:isolate;padding:9px 15px 15px;text-align:center;overflow:hidden}
+.story:before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 21% 42%,#fff8 1px,transparent 2px) 0 0/49px 44px,linear-gradient(0deg,#1411278a,transparent);z-index:-1}
+.story>div:first-child{height:89px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 3px 5px #15122840)}
+.story span{font-size:53px;transform:translate(5px,-9px) rotate(-11deg)}
+.story b{font-size:60px;transform:translate(-9px,6px) rotate(8deg)}
+.story strong{font-size:20px;line-height:1.5;letter-spacing:-.7px;text-shadow:0 1px 6px #0006}
+.storyColors{display:flex;margin:13px auto 0;width:72%;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #ffffff38}
+.storyColors i{height:14px;margin:0;flex:1}
+.hints{padding:0;list-style:none;counter-reset:step}
+.hints li{display:flex;align-items:center;gap:11px;font-size:14px;line-height:1.55;word-break:keep-all;padding:6px 0}
+.hints li::before{counter-increment:step;content:counter(step);flex:0 0 26px;text-align:center;line-height:26px;border-radius:50%;font-weight:bold;background:#434249;color:#ffbf99}
+.mixview{display:grid;grid-template-columns:1fr 18px 1fr 18px 1.16fr;align-items:center;gap:4px}
+.mixview button,.mixview>div,.pots button{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13px;padding:9px 0;border:1px solid transparent}
+.mixview>b{color:#b7b8c1;font-size:18px;justify-content:center}
+.mixview i,.pots i{display:block;width:clamp(30px,12vw,55px);aspect-ratio:1;height:auto;margin:0;border-radius:50%;box-shadow:inset 0 3px 4px #fff3,inset 0 -3px 5px #0002,0 3px 5px #1114}
+#blendResult i{width:clamp(44px,15vw,68px)}
+#blendResult output{font-size:13px;white-space:nowrap}
+.pots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-bottom:12px}
+.pots i{width:clamp(32px,9vw,40px)}
+.mixview button[aria-pressed=true],.pots button[aria-pressed=true]{border-color:var(--accent);background:#ff996611}
+#content #mixHint{margin:12px 0 5px}
+#mixSlider{touch-action:none}
+#mixRatio label{margin:14px 0}
+.theater{background:#19191b;border-radius:11px;overflow:hidden;display:grid;place-items:center}
+#dialog:has(#screen){width:min(680px,94vw)}
+#screen{width:100%;height:min(51vh,520px);object-fit:contain}
+.filmStatus{margin-top:12px}
+#watchProgress{display:block;width:100%;height:9px;accent-color:#ff976c;margin:10px auto 14px}
+.filmButtons{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:8px}
+.filmButtons button{padding:0 3px}
+@media(max-height:680px){
+ #dialog:has(.studioLinks){padding:16px}
+ #dialog:has(.studioLinks) #content{margin-top:10px}
+ #content .toys.stamps svg{width:29px;height:29px}
+ #content:has(.toys) h3{margin:10px 0 5px}
+ #screen{height:min(44vh,310px)}
+}
+@media(max-width:390px){
+ .studioLinks button{font-size:13px;gap:5px}.studioLinks svg{width:18px}
+ #dialog.panel{padding:16px}
+}
+@media(max-height:400px){#rail:has(#ideaHint:not([hidden])) #quick{max-height:calc(100% - 120px)}}

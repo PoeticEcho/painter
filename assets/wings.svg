@@ -1,0 +1,18 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="0 0 800 800">
+<defs><g id="wing">
+<path d="M365 401C-59 306 98 727 219 715Q347 711 386 492Z"/>
+<path d="M354 464C84 378 145 654 231 650Q304 651 354 464Z"/>
+<path d="M374 350C168 -25 22 99 50 263C79 427 220 459 377 444Z"/>
+<path d="M371 384C-23 -154 71 504 374 414Z"/>
+<path d="M377 305Q397 192 301 139"/><circle cx="291" cy="128" r="22"/>
+<path d="M315 372C183 164 66 341 315 372Z"/>
+<circle cx="234" cy="553" r="41"/><circle cx="121" cy="381" r="15"/><circle cx="169" cy="413" r="15"/>
+</g></defs>
+<g fill="white" stroke="#29283d" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+<use xlink:href="#wing"/><use xlink:href="#wing" transform="translate(800) scale(-1 1)"/>
+<ellipse cx="400" cy="484" rx="55" ry="163"/>
+<path d="M349 425Q400 445 451 425M345 488Q400 508 455 488M350 554Q400 574 450 554"/>
+<circle cx="400" cy="325" r="78"/><path d="M377 351Q400 377 423 351"/>
+<g fill="#29283d"><circle cx="371" cy="316" r="6"/><circle cx="429" cy="316" r="6"/></g>
+<path d="M400 165C266 62 373 28 400 83C427 28 534 62 400 165Z"/>
+</g></svg>

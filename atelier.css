@@ -1,0 +1,56 @@
+/* The drawing area stays free of tool panels. Larger screens get a side inspector. */
+#dialog:has(.layersDesk){width:min(820px,96vw)}
+.layersDesk{display:grid;grid-template-columns:minmax(0,1.17fr) minmax(0,1fr);gap:22px}
+.layersDesk .layerRows{max-height:clamp(162px,34dvh,336px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.layersDesk .sheetRow{min-height:67px;margin:7px 0;padding:5px}
+.layersDesk .sheetRow button:first-child,.layersDesk .sheetRow button span{min-width:0}
+.layersDesk .sheetRow strong,#sheetName{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.layersDesk .sheetRow strong{display:block}
+#sheetName{max-width:75px}
+.layersDesk .sheetRow.chosen{border-color:#ffa474;background:#ffa47411}
+.layersDesk .checkers{height:50px;width:58px}
+.layersDesk .checkers canvas{max-height:50px}
+.layersDesk .layerTools,.editRow{display:flex;gap:7px;margin:10px 0}
+.layersDesk .layerTools:first-child{margin-top:0}
+.layerTools button,.editRow button,#photoTools button,#editSheet,#finishLayers{min-height:45px;flex:1;border:1px solid #ffffff22;font-size:14px;line-height:1.3;min-width:0;padding:4px 6px}
+.layerTools button:not(.primary),.editRow button:not(.primary),#photoTools button,#editSheet{background-color:#ffffff08}
+#newLayer,#chooseArea,#openSelection,#photoCut,#cutLayer{color:#ffc09d}
+#finishLayers,#editSheet,#photoTools button{width:100%;margin-top:8px;overflow-wrap:anywhere}
+#finishLayers{font-size:16px}
+.layersDesk .danger button,.editRow #modeErase{color:#ffbab0}
+.layersDesk #layerStatus{overflow-wrap:anywhere;margin-block:7px}
+.layersDesk .newWord{margin:0 0 5px;position:sticky;top:0;background:#373539;z-index:1}
+.layersDesk .wordRow{min-height:55px}
+.layersDesk .wordRow button{min-height:44px}
+.layersDesk .wordRow button[aria-pressed=true]:last-child{background:#ffa4741a;color:#ffb984}
+.layersDesk #opacityControl{margin:13px 0}
+.selectGlyph,.loopGlyph{width:20px;height:16px;border:2px dashed currentColor;border-radius:3px;flex:none}
+.loopGlyph{border-radius:50%;transform:rotate(-18deg);position:relative}
+.loopGlyph:after{content:'';position:absolute;left:0;bottom:-6px;width:9px;height:7px;border-left:2px solid;border-radius:50%}
+#chooseArea{grid-column:1/-1}
+#dialog:has(.editRoom){width:min(1150px,97vw);padding:18px 20px}
+.editRoom{display:grid;grid-template-columns:minmax(0,1fr) clamp(245px,28vw,310px);gap:20px}
+.editRoom section{align-self:center;min-width:0}
+.editPad{height:clamp(275px,69dvh,780px);display:grid;place-items:center;grid-template: minmax(0,1fr)/ minmax(0,1fr);background:#17171b;border-radius:14px;overflow:hidden}
+.editPad canvas{display:block;width:auto;height:auto;max-width:100%;max-height:100%;cursor:crosshair}
+.editPad.checks canvas{background:repeating-conic-gradient(#c5c5ca 0 25%,#fff 0 50%) 50%/20px 20px;border:0}
+#dialog .editRoom canvas,#dialog .editRoom input{touch-action:none}
+.editRow button[aria-pressed=true]{background:#ff956c1e;border-color:#ff956c;color:#ffbd9e}
+#content .editRoom p{font-size:14px;line-height:1.45;margin:14px 0}
+#content .editRoom .primary{flex:1.4}
+#dropInfo{display:block;text-align:center;font-size:14px;color:#d1cedc}
+#cutLevel,#cutRadius{margin:16px 0}
+@media(max-width:710px){
+ #dialog:has(.layersDesk),#dialog:has(.editRoom){width:min(510px,96vw);padding:14px}
+ .layersDesk,.editRoom{display:block}
+ .editPad{height:clamp(178px,38dvh,398px)}
+ .layersDesk #wordList{margin-top:15px}
+ .layersDesk .layerRows{max-height:27dvh}
+ .layersDesk .sheetRow{min-height:58px}
+ .editRow button{min-height:43px}
+ #content .editRoom p{margin:8px 0}
+}
+@media(min-width:711px) and (max-height:595px){.editPad{position:sticky;top:0;height:70dvh}}
+#eraseSheet{overflow-wrap:anywhere}
+#layerName{touch-action:manipulation}
+#layerBtn{min-width:40px}

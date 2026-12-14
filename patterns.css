@@ -1,0 +1,86 @@
+#startup[hidden]{display:none!important}
+#retryBoot{animation:showRetry .2s ease 5s both}
+@keyframes showRetry{from{opacity:0;visibility:hidden}to{opacity:1;visibility:visible}}
+#retryBoot button{margin:22px auto 8px;padding:0 24px;background:var(--accent);color:#251d16}
+#retryBoot p{color:#cfcfd4;line-height:1.65}
+#frame #axis.mandala canvas{display:block;width:100%;height:100%;pointer-events:none}
+#dialog:has(.specialCards){width:min(568px,96vw)}
+.specialCards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.specialCards button{flex-direction:column;gap:3px;background:linear-gradient(145deg,#20204f,#160f28 80%);border:1px solid #8673db80;min-width:0;padding:4px 2px 14px;border-radius:16px}
+.specialCards button+button{background:linear-gradient(145deg,#143941,#102c33);border-color:#6ccbc67a}
+.specialCards button[aria-pressed=true],.specialCards button:hover{box-shadow:inset 0 0 0 2px var(--accent)}
+.specialCards button svg{height:clamp(52px,10vh,90px);width:100%}
+.specialCards strong{color:#fff;font-size:clamp(13px,2.7vw,17px)}
+.specialCards small{color:#d6cfee;font-size:12px}
+.specialCards button+button small{color:#a2dedb}
+#dialog #wonderGrid svg{height:clamp(40px,7vh,64px);width:100%}
+#dialog:has(.patternRoom){width:min(864px,96vw)}
+.patternRoom{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,1fr);gap:22px;align-items:center;margin-top:12px}
+.patternRoom section{display:grid;gap:10px}
+.patternRoom canvas{width:100%;display:block;border-radius:16px}
+#dialog #roseDemo{cursor:crosshair;touch-action:none;width:min(100%,52vh);margin:0 auto 10px}
+.patternButtons{display:flex;gap:5px}
+#dialog .patternRoom button{min-width:0;min-height:45px;flex:1;line-height:1.2}
+.patternRoom button:not(.primary){border:1px solid #ffffff18;background:#ffffff0b}
+#dialog .patternRoom button[aria-pressed=true]{color:#ffc59f;background:#fa90552b;border:1px solid #ffa476}
+#dialog .patternRoom p{margin:4px 0;line-height:1.55;word-break:keep-all}
+#dialog .patternRoom input{touch-action:none}
+#dialog .patternRoom #skyDemo{border:1px solid #7264a5}
+@media(max-width:720px){
+ #dialog:has(.patternRoom){width:min(444px,96vw);padding:14px}
+ .patternRoom{grid-template-columns:100%;gap:12px}
+ #dialog #roseDemo{width:min(100%,28vh)}
+ .patternRoom section{gap:7px}
+ .specialCards{gap:6px}
+}
+#sparkRanges label{display:block;margin:15px 0}
+#sparkRanges label .row{justify-content:space-between}
+#sparkRanges input{width:100%}
+#dialog #roseDemo{outline:1px solid #ffffff24}
+/* Keep Start within reach when the phone dialog scrolls. */
+#content:has(.roseStart){margin-top:12px}
+.roseStart{position:sticky;top:-18px;z-index:3;padding:6px 0 8px;background:var(--panel)}
+.roseStart button{width:100%;min-height:48px;font-size:16px}
+.roseStart small{display:block;text-align:center;font-size:13px;color:#ffcaac;margin-top:9px;word-break:keep-all}
+.roseStart+.patternRoom{margin-top:6px}
+.miniPrompt{display:grid;text-align:center;gap:9px}
+.miniPrompt strong{font-size:16px;line-height:1.5;color:#ffcaac}
+.miniPrompt button{min-height:48px;font-size:15px}
+.miniPrompt button:not(.primary){background:#ffffff0b;border:1px solid #ffffff20}
+.miniPrompt button:last-child{background:transparent;border-color:transparent;color:#d3d3dd}
+#content .miniPrompt p{margin:0 0 6px}
+.miniPrompt p b{display:inline;color:white}
+.miniSample{background:#fffaf3;overflow:hidden;border-radius:14px;margin-bottom:5px}
+.miniSample.night{background:#000}
+#dialog .miniSample #roseDemo,.miniSample #skyDemo{display:block;width:auto;max-width:100%;height:min(22vh,162px);object-fit:contain;cursor:default;outline:none;margin:0 auto}
+#roseGear{color:#ffb28c;position:relative;width:46px;height:46px;min-height:44px;flex:none}
+#roseGear svg{width:42px;height:42px;fill:#402f2a;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+#roseGear span{position:absolute;font-size:16px;font-weight:750;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+#roseGear.tiles span{font-size:12px}
+#roseGear:active svg{fill:#6a3d2e}
+#rail:has(#roseGear:not([hidden])) #quick{max-height:calc(100% - 160px);min-height:0}
+#rail:has(#roseGear:not([hidden])):has(#ideaHint:not([hidden])) #quick{max-height:calc(100% - 202px)}
+@media(max-width:720px){
+ .roseStart{top:-14px}
+ #dialog .roseStart+.patternRoom #roseDemo{width:min(100%,26vh)}
+}
+@media(max-height:450px){
+ #rail:has(#roseGear:not([hidden])) #quick{max-height:calc(100% - 128px)}
+ #rail:has(#roseGear:not([hidden])):has(#ideaHint:not([hidden])) #quick{max-height:calc(100% - 168px)}
+ #rail:has(#roseGear:not([hidden])) #quick b{display:none}
+ .miniSample{display:none}
+}
+/* Offer a real alternative to saving, separate from the neutral Back action. */
+#content .discardChoice,#content>button.discardChoice:not(.primary){
+ background:#ff937310;color:#ffb69d;border:1px solid #ffab8c64;min-height:48px
+}
+#content .discardChoice:enabled:active{background:#844733;color:white}
+#content .workDecision{gap:10px}
+#decisionPreview{display:block;max-width:100%;height:clamp(56px,17vh,144px);margin:0 auto;object-fit:contain;border-radius:10px}
+#decisionTitle{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#content #undoDiscard{background:#48494f;color:white}
+#content #discardNow{margin-top:5px}
+@media(max-height:480px){
+ #content .workDecision{gap:6px}
+ #decisionPreview{display:none}
+}

@@ -1,0 +1,15 @@
+# Secrets & signing keys
+.env
+.env.*
+*.jks
+*.keystore
+
+# Build artifacts / bundles
+*.apk
+*.zip
+_github_upload_bundle*/
+
+# Dependencies & OS files
+node_modules/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,101 @@
+#dialog:has(.brushRoom){width:min(894px,96vw);padding:20px 23px 23px}
+#dialog:has(.brushRoom) #content{margin-top:12px}
+.brushRoom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:22px}
+.brushRoom h3{font-size:15px;font-weight:650;color:#fff}
+.brushRoom .basicShelf>h3{height:42px;display:flex;align-items:center}
+.brushRoom .nibList{margin-top:10px;gap:11px}
+.brushRoom .nibList button{min-height:76px;padding:8px 10px;gap:8px}
+.brushRoom .nibList canvas{width:26%}
+.brushRoom .nibList small{font-size:11px;letter-spacing:-.5px}
+.roomTabs{display:none}
+.brushRoom .myShelf{background:none;margin:0;border:0;border-left:1px solid #ffffff23;border-radius:0;padding:0 0 0 22px}
+.rackHead,.rackInfo,.tipOptions,.finishRack,#rackNav{display:flex;align-items:center;gap:8px}
+.rackHead{height:42px}
+#rackCount{font-size:12px;color:#bbbcc5}
+#bringBrush,#gbrOut,#forgetTip,.tipOptions button,#keepBatch{border:1px solid #ffffff20;background:#ffffff09;font-size:13px;font-weight:600;padding:0 11px;white-space:nowrap;min-height:40px}
+#bringBrush{margin-left:auto;color:#ffb38e;border-color:#ffa88466;gap:4px;background:#ffa57812;font-size:14px}
+.myShelf svg{width:18px;height:18px;flex-shrink:0}
+#rackNav{margin:10px 0 6px;gap:3px}
+#rackPrev,#rackNext{min-width:29px;min-height:62px}
+#rackPrev svg{transform:rotate(180deg)}
+#rackList{display:grid;flex:1;min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#rackList button{display:flex;flex-direction:column;gap:4px;padding:6px 3px;border:1px solid #ffffff21;border-radius:12px;background:#ffffff06;min-width:0}
+#rackList canvas{width:40px;height:40px;border-radius:8px}
+#rackList button span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+#rackList button[aria-pressed=true],.tipOptions button[aria-pressed=true]{color:#ffbb98;background:#ff946718;border-color:#ffad82}
+#tipName{background:#1c1c1f;border:1px solid #ffffff20;border-radius:9px;text-align:left;font-size:16px;cursor:text;padding:7px 11px;min-width:0;min-height:40px;flex:1;user-select:text;-webkit-user-select:text}
+#forgetTip{color:#ffb195}
+.brushTrial{margin:10px 0 4px;position:relative;background:#fff;border-radius:14px;overflow:hidden}
+#trial{width:100%;height:clamp(80px,13dvh,112px);display:block;touch-action:none;cursor:crosshair}
+#trialHelp{position:absolute;bottom:5px;left:8px;padding:2px 6px;border-radius:6px;font-size:11px;background:#f6f6f6dc;color:#585865;pointer-events:none}
+#freshTrial{position:absolute;top:4px;right:4px;background:#dfdfe4cd;color:#484859;border-radius:10px}
+.tipSliders,.tipOptions{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.tipSliders label{margin:7px 0 0}
+.tipSliders .row{font-size:13px}
+.tipSliders input[type=range]{margin:-1px 0 0;touch-action:none}
+.tipOptions button{gap:6px}
+.tipOptions button[aria-pressed=true]:before{content:'✓'}
+.rackStatus{line-height:1.45;font-size:12px;word-break:keep-all;min-height:38px;display:flex;align-items:center;color:#cacbd1;margin:2px 0}
+.finishRack button{min-height:46px}
+#useTip{flex:1;white-space:nowrap}
+@media(min-width:720px) and (max-width:835px){
+ #dialog:has(.brushRoom){padding:16px}
+ .brushRoom{gap:13px;grid-template-columns:minmax(0,.95fr) minmax(0,1.12fr)}
+ .brushRoom .myShelf{padding-left:13px}
+ .brushRoom .nibList button{gap:5px;padding-inline:6px}
+ .brushRoom .nibList svg{width:38px}
+ .brushRoom .nibList small{font-size:10px}
+}
+@media(max-width:719px){
+ #dialog:has(.brushRoom){width:min(448px,97vw);padding:12px 15px 16px}
+ .brushRoom{display:flex;flex-direction:column;gap:0}
+ .roomTabs{display:flex;order:-1;margin:0 0 10px}
+ .roomTabs button{min-height:40px}
+ .brushRoom .myShelf{border:0;padding:0}
+ .brushRoom.mySelected .basicShelf,.brushRoom:not(.mySelected) .myShelf,.brushRoom .basicShelf>h3{display:none}
+ .brushRoom .nibList{margin-top:0}
+ .tipSliders,.tipOptions{gap:11px}
+ #rackNav{margin-top:5px}
+}
+@media(max-height:670px){
+ #dialog:has(.brushRoom){padding-block:10px;max-height:98dvh}
+ .brushRoom .nibList button{min-height:69px}
+ .brushRoom #trial{height:72px}
+ .brushRoom #rackList canvas{height:35px;width:35px}
+ #dialog:has(.brushRoom) #content{margin-top:5px}
+}
+#makeTip,#endMaker,.makerControls button{font-size:13px;padding:0 10px;min-height:40px;border:1px solid #ffffff23;background:#ffffff09}
+#makeTip,#endMaker{margin-left:auto}
+#bringBrush{margin-left:0}
+.brushRoom .tipMaker{position:relative;border:0;border-left:1px solid #ffffff23;padding:0 0 0 22px}
+.makerPaper{background:#fff;border-radius:13px;margin:8px auto;width:min(100%,310px,43dvh);overflow:hidden}
+#makePad{display:block;touch-action:none;cursor:crosshair;width:100%;aspect-ratio:1}
+.makerControls{display:flex;gap:8px;align-items:center}
+.makerControls button{flex:1}
+#makeUndo svg{width:19px;height:19px}
+#makeErase[aria-pressed=true]{color:#ffb58d;border-color:var(--accent)}
+#makeWidth label{margin:7px 0 0}
+#makeWidth input{touch-action:none;margin:0}
+#testNewTip{width:100%;min-height:45px}
+@media(max-width:835px){.brushRoom .tipMaker{padding-left:13px}#bringBrush,#makeTip{padding-inline:6px;font-size:12px}.rackHead{gap:6px}}
+@media(max-width:719px){.brushRoom .tipMaker{border:0;padding:0}.brushRoom:not(.mySelected) .tipMaker{display:none}.makerPaper{width:min(100%,300px,39dvh)}}
+.findTip,.rackMeta{display:flex;gap:7px;align-items:center;margin-top:5px}
+.findTip>*{background:#1c1c21;border:1px solid #ffffff28;min-height:40px;padding:6px 10px;border-radius:10px;color:white;font-size:15px}
+#tipQuery{min-width:0;flex:1;user-select:text;-webkit-user-select:text}
+#tipScope{max-width:44%}
+.rackMeta{font-size:12px;color:#ffc09a;min-height:24px;margin-bottom:5px}
+.rackMeta span{margin-right:auto}
+.rackMeta button,#favTip,#storeTip{background:#ffffff12;border-radius:9px;font-size:13px;padding:0 10px;min-height:40px}
+#favTip{font-size:22px;color:#ffce73;min-width:40px}
+#rackList button{flex-direction:row;min-height:48px;justify-content:flex-start;padding:5px}
+#rackList canvas,.brushRoom #rackList canvas{width:31px;height:31px;flex:none}
+#rackList button span{font-size:12px}
+.finishRack{flex-wrap:wrap;margin-top:5px}
+#storeTip{min-height:46px}
+#rackNav{margin-top:6px}
+@media(max-width:410px),(min-width:720px) and (max-width:780px){
+ #rackList button{flex-direction:column}
+ #rackList button span{max-width:78px}
+ .rackHead{gap:4px}
+ #makeTip,#bringBrush,#forgetTip,#gbrOut{padding:0 6px;font-size:12px}
+}

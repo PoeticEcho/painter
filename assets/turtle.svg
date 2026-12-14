@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="0 0 800 800">
+<g fill="white" stroke="#29283d" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+<ellipse cx="635" cy="129" rx="52" ry="52" fill="white"/>
+<ellipse cx="550" cy="204" rx="28" ry="28" fill="white"/>
+<ellipse cx="708" cy="232" rx="24" ry="24" fill="white"/>
+<path d="M60 678Q218 552 428 654T740 654V736H60Z" fill="white"/>
+<path d="M217 610L234 644L272 650L245 677L251 715L217 698L183 715L189 677L162 650L200 644Z" fill="white"/>
+<path d="M218 339Q44 288 76 165Q226 141 300 289Z M219 486Q54 473 80 578Q201 624 289 506Z M449 481Q460 671 593 587Q604 484 491 431Z" fill="white"/>
+<ellipse cx="590" cy="354" rx="142" ry="116" fill="white"/>
+<ellipse cx="551" cy="357" rx="13" ry="16" fill="#29283d"/><ellipse cx="675" cy="357" rx="13" ry="16" fill="#29283d"/><path d="M586 379q27 38 54 0" fill="none"/>
+<ellipse cx="330" cy="388" rx="238" ry="182" fill="white"/>
+<ellipse cx="330" cy="388" rx="203" ry="150" fill="white"/>
+<path d="M235 383L281 307L379 307L425 383L379 460H281Z M235 383H127M281 307L235 255M379 307L425 255M425 383H533M281 460L233 520M379 460L427 520" fill="none"/>
+<ellipse cx="363" cy="383" rx="20" ry="20" fill="white"/><ellipse cx="346" cy="412" rx="20" ry="20" fill="white"/><ellipse cx="314" cy="412" rx="20" ry="20" fill="white"/><ellipse cx="297" cy="383" rx="20" ry="20" fill="white"/><ellipse cx="314" cy="354" rx="20" ry="20" fill="white"/><ellipse cx="346" cy="354" rx="20" ry="20" fill="white"/><ellipse cx="330" cy="383" rx="21" ry="21" fill="white"/>
+</g></svg>

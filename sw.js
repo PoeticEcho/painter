@@ -1,0 +1,87 @@
+// Only cache the public app shell. Never cache imports, exports, private
+// documents, remote requests, or routes outside this installation's scope.
+const build='a7b832b8e04d734c'
+const files=["assets/apple-touch-icon.png","assets/cat.svg","assets/crystal.svg","assets/dino.svg","assets/dog.svg","assets/fruit.svg","assets/garden.svg","assets/icon-192.png","assets/icon-512.png","assets/icon-mask.png","assets/lotus.svg","assets/orbit.svg","assets/starlight.json","assets/starlight.webp","assets/stars.svg","assets/sub.svg","assets/sunwheel.svg","assets/train.svg","assets/turtle.svg","assets/whale.svg","assets/wings.svg","favicon.ico","favicon.svg","frog-art.webp","frog.webp","index.html","logo.svg","manifest.webmanifest","paint.js","prepare.js","rabbit-art.webp","rabbit.webp","room144.css","room144.js","start/index.html"]
+const prefix='impasto-shell-'+self.registration.scope+'-'
+const version=prefix+build
+const absolute=path=>new URL(path,self.registration.scope).href
+const assets=new Set(files.map(absolute))
+self.addEventListener('install',event=>{
+ event.waitUntil((async()=>{
+  const cache=await caches.open(version)
+  await cache.addAll(files.map(f=>new Request(absolute(f),{cache:'reload'})))
+ })())
+})
+// No skipWaiting. Leave the running editor and its current drawing alone.
+self.addEventListener('activate',event=>{
+ event.waitUntil((async()=>{
+  for(const key of await caches.keys())if(key.startsWith(prefix)&&key!==version)await caches.delete(key)
+  await self.clients.claim()
+ })())
+})
+self.addEventListener('fetch',event=>{
+ const req=event.request
+ if(req.method!=='GET')return
+ const navigation=req.mode==='navigate'
+ let key=req.url
+ if(navigation){
+  const u=new URL(key);u.search='';u.hash=''
+  if(u.href===absolute('./')||u.href===absolute('index.html'))key=absolute('index.html')
+  else if(u.href===absolute('start/')||u.href===absolute('start/index.html'))key=absolute('start/index.html')
+  else return
+ }
+ if(!assets.has(key))return
+ event.respondWith((async()=>{
+  let live
+  if(navigation){
+   // Browser navigation requests can reject a cached, redirected index.
+   // Prefer a fresh document online; a slow network must not block offline use.
+   try{
+    live=await Promise.race([fetch(req),new Promise(resolve=>setTimeout(resolve,3500))])
+    if(live?.ok&&live.headers.get('content-type')?.includes('text/html'))return live
+   }catch{}
+  }
+  try{
+   const cached=await caches.match(key,{cacheName:version,ignoreVary:true})
+   if(cached){
+    if(navigation&&cached.redirected){
+     const headers=new Headers(cached.headers)
+     for(const h of ['content-encoding','content-length','location'])headers.delete(h)
+     return new Response(cached.body,{status:200,headers})
+    }
+    return cached
+   }
+  }catch{}
+  return live||fetch(req)
+ })())
+})
+
+// Only report totals. The page cannot choose the cache, paths or response data.
+const digests={"assets/apple-touch-icon.png":"eb2bf67d361681fdbf4c64e1163497a103668dd51a2a112570d726af93c1387b","assets/cat.svg":"44b0afe30d29e53a8c0801fa39366c210367f1eadd5a1895de755e9b01c883ef","assets/crystal.svg":"d22792a435d4e10bf249d91283abd669457f58a6b8258e5e43506c83f01fc2e8","assets/dino.svg":"a374224d3fd3e1f47d1b089e52b780075e0b8c445f51a20f8c3ff1a5af4b20d4","assets/dog.svg":"80cda4c2a4d92f4e42a4fc717eafd392b2a306debef65fb1d740e59ed3e6a618","assets/fruit.svg":"6ab80fe2240d81128a87116e014da6df4dac31627c02c448ea496805e0f71d7b","assets/garden.svg":"c9fd6254ce1bfcad8deeb9b69f72bfed7f49126162c1ee3cd877c8a32f75a703","assets/icon-192.png":"65a2b4c027550caaa34ad5a0b5cdccc7134e984767de0a99b5d3925666087f70","assets/icon-512.png":"eb314624c9da5fb9ddb0fa93feddc49d516fa3e1ab9410d3b03e011f1508e2ca","assets/icon-mask.png":"62ead610bb750f078dcc07bce57b520422ca838e9820a5dadc27c21f053dc238","assets/lotus.svg":"42049fbc77265ce51e823676c06ab025c11e16c26a78451b3fa63a088e4627c3","assets/orbit.svg":"f3dc9055a7245b373637345084206d9a938905870d59126dbcf6efa614473ea1","assets/starlight.json":"10732958284e4da1f76e1d8e9bad91e395e107fe99aea7548ccf341109a04a12","assets/starlight.webp":"a4e324d9422f1604495fa3e5283ae156ac1e2663cac8bf793310a17c74aaebf9","assets/stars.svg":"7e06ae66c0c8ad9b5de4d597b7e06da108b277d55b0b2aa94c4d223ce8a49c23","assets/sub.svg":"f1ba5f09d0e5428aa92c3fb71f7370bd486017ae2195d64b99fd885882c328ce","assets/sunwheel.svg":"a52d1ffeca8f32ad8cb79074d6944269186379f9eb2516707052426b8466fb9c","assets/train.svg":"56e232005ac0c1fd954a396011b4cf9cb6bd3b521a5c9eb0763779c52f78fba6","assets/turtle.svg":"12cf452af858ea96f04d195fcabba4ba41e1f982c6237bcae8b196b34c0034a0","assets/whale.svg":"6c62f3fd8ab0cc3d31631354d10e6935a791aa62d34fc2d2cfb16cd3b38cbd8a","assets/wings.svg":"9ae9d43a5c0f5b925cdd04887a9f57138d5b6672d1ba6877b8a4112acb6bff9e","favicon.ico":"095a13f91252cdeb61cb0324f957595d122644ef0aeeee0c43bdb0f6269ec28a","favicon.svg":"12844e046c9113ae94d2c3c5e8c5fee6cbbc87a9e51c3543aae31ac159a7ea63","frog-art.webp":"ab17468531f7508cc943ee64c43fb6a2352465578b733d4b3d1a11e3d924f766","frog.webp":"efe9e20e5ffe29cc254795f3d794e4c0f73e07cad6c53afc8ca2945e105e3a5b","index.html":"bc477e544a6d3184f8ca0938df3a84d3c27a69ad5b7097dd4d6dc0422cdea921","logo.svg":"8cbbf2163ed3ebc4f8a5a8c719129da915c8ea4349900bb11a510c78d291653d","manifest.webmanifest":"b990897aaec47b537315dd6251f703f98d2f18077e7d42ebf01a1a98bcfd43b5","paint.js":"5a51a047a2ae9ceef5d18405a52462aa6537b72bfca6298ba020f181fae59eaa","prepare.js":"f8f3fe7719dd5ace23ff9fc904c6f18c1eca9230f6c94a7dfb9f26b839f0a314","rabbit-art.webp":"d7e0cd5dd24df2922c9f563ab0e01c5ef525bc0688e0e5e77aa33064f587a68a","rabbit.webp":"50310b2fd6549e4bcb5081dbccfb413d6b42146cb01b957cde613ebf6f52893d","room144.css":"0621911ceeca49876dd42d43d4124063a70e5878d6ffdf86e5ed91e436d7c550","room144.js":"a5dcc228acc4e0af64775ce68edaca4371cf63880c238cb307ef2570f924f727","start/index.html":"ce35607bb954c53d0dec58b6859472ae89bbd209aa694298e7848a109244c3c1"}
+async function inventory(repair=false){
+ const cache=await caches.open(version)
+ const keys=new Set((await cache.keys()).map(r=>r.url))
+ let found=0
+ for(const file of files){
+  const url=absolute(file)
+  if(keys.has(url)){found++;continue}
+  if(!repair)continue
+  // Reject an error page or a newer build served while this editor is open.
+  try{
+   const response=await fetch(url,{cache:'reload',redirect:'error'})
+   if(!response.ok)continue
+   const hash=await crypto.subtle.digest('SHA-256',await response.clone().arrayBuffer())
+   const actual=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
+   if(actual!==digests[file])continue
+   await cache.put(url,response);found++
+  }catch{}
+ }
+ return {found,total:files.length}
+}
+self.addEventListener('message',event=>{
+ const port=event.ports?.[0]
+ if(!port||!['impasto-check','impasto-repair'].includes(event.data))return
+ event.waitUntil(inventory(event.data==='impasto-repair').then(
+  result=>port.postMessage(result),()=>port.postMessage(null)
+ ))
+})

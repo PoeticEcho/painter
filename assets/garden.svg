@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="0 0 800 800">
+<g fill="white" stroke="#29283d" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+<path d="M115 181c-61 -3 -62 -77 -6 -78c12 -78 108 -65 111 -14c72 -19 85 88 14 92Z" fill="white"/>
+<ellipse cx="622" cy="137" rx="81" ry="81" fill="white"/>
+<ellipse cx="585" cy="136" rx="13" ry="16" fill="#29283d"/><ellipse cx="659" cy="136" rx="13" ry="16" fill="#29283d"/><path d="M595 158q27 38 54 0" fill="none"/>
+<path d="M371 697V409H427V697Z" fill="white"/>
+<path d="M371 666C215 658 157 578 169 499C323 486 362 583 371 666ZM427 617Q432 456 641 446Q634 634 427 617Z" fill="white"/>
+<ellipse cx="540" cy="320" rx="84" ry="84" fill="white"/><ellipse cx="470" cy="441" rx="84" ry="84" fill="white"/><ellipse cx="330" cy="441" rx="84" ry="84" fill="white"/><ellipse cx="260" cy="320" rx="84" ry="84" fill="white"/><ellipse cx="330" cy="199" rx="84" ry="84" fill="white"/><ellipse cx="470" cy="199" rx="84" ry="84" fill="white"/><ellipse cx="400" cy="320" rx="90" ry="90" fill="white"/>
+<ellipse cx="357" cy="314" rx="13" ry="16" fill="#29283d"/><ellipse cx="443" cy="314" rx="13" ry="16" fill="#29283d"/><path d="M373 336q27 38 54 0" fill="none"/>
+<path d="M61 727Q280 624 493 673Q608 692 739 727Z" fill="white"/>
+<ellipse cx="147" cy="600" rx="18" ry="18" fill="white"/><ellipse cx="132" cy="626" rx="18" ry="18" fill="white"/><ellipse cx="102" cy="626" rx="18" ry="18" fill="white"/><ellipse cx="87" cy="600" rx="18" ry="18" fill="white"/><ellipse cx="102" cy="574" rx="18" ry="18" fill="white"/><ellipse cx="132" cy="574" rx="18" ry="18" fill="white"/><ellipse cx="117" cy="600" rx="19" ry="19" fill="white"/>
+<ellipse cx="688" cy="609" rx="22" ry="22" fill="white"/><ellipse cx="670" cy="641" rx="22" ry="22" fill="white"/><ellipse cx="632" cy="641" rx="22" ry="22" fill="white"/><ellipse cx="614" cy="609" rx="22" ry="22" fill="white"/><ellipse cx="632" cy="577" rx="22" ry="22" fill="white"/><ellipse cx="670" cy="577" rx="22" ry="22" fill="white"/><ellipse cx="651" cy="609" rx="24" ry="24" fill="white"/>
+</g></svg>

@@ -1,0 +1,80 @@
+#saveWork{padding:0 10px;color:#ffc2a4}
+#dock,#families,.inkActions{display:flex;align-items:center}
+#dock{gap:12px}
+#families{background:#19191c;border-radius:15px;padding:4px;gap:3px}
+#families button{color:#c2c2ca;font-weight:650;padding:0 15px;min-height:45px;white-space:nowrap}
+#families button[aria-pressed=true]{background:#ffab85;color:#361f18;box-shadow:0 1px 4px #0004}
+#pickInk{flex-direction:column;font-size:13px;gap:6px;min-width:56px;min-height:60px}
+#pickInk svg{width:31px;height:33px;color:#8cd9e5}
+#tools #tool5{width:80px}
+#tool5 span{white-space:nowrap}
+#penMenu,#oldInk,.inkActions button{border:1px solid #ffffff24;border-radius:11px;min-height:43px}
+#penMenu,#oldInk{margin-top:10px;width:100%}
+.inkActions{gap:5px;margin-top:12px}
+.inkActions button,.inkActions #dropper{width:auto;flex:1;font-size:12px;gap:4px;margin:0;white-space:nowrap}
+.inkActions svg{color:#ffbd88;width:16px}
+#oldDot{width:21px;height:21px;border-radius:50%;border:1px solid #fff6}
+.nibList{display:grid;gap:9px}
+.nibList button{width:100%;text-align:left;justify-content:flex-start;padding:8px 13px;min-height:67px;gap:12px;border:1px solid #ffffff21;background:#ffffff07;border-radius:16px}
+.nibList button[aria-pressed=true]{border-color:#ffae87;background:#ffad8119;color:#ffbd97}
+.nibList svg{width:48px;height:48px}
+.nibList span{font-size:17px;white-space:nowrap}
+.nibList small{display:block;font-weight:400;font-size:12px;margin-top:5px;color:#d0cfd4}
+.nibList canvas{margin-left:auto;width:29%;max-width:115px;border-radius:10px}
+.now .rename{margin-top:5px}
+@media(max-width:1160px){
+ #project,header>i{display:none}
+ #zoom #less,#zoom #more,#zoom i{display:none}
+ #dock{gap:6px}#families button{padding:0 10px}
+}
+@media(max-width:920px){
+ .brand{font-size:0;gap:0}
+ #families{flex-direction:column;gap:0;padding:2px;border-radius:12px}
+ #families button{min-height:36px;width:100%;font-size:13px}
+ #tools button{width:6.9vw}
+ #dock{gap:4px}#pickInk{min-width:48px}
+ #album,#open,#play,#saveWork{padding:0 6px}
+}
+@media(max-width:790px){
+ #album{font-size:0;gap:0;padding:0}
+ #zoom #percent{display:none}
+ .center{gap:0}
+ #families button{padding:0 7px}
+}
+@media(max-width:700px){
+ #saveWork{padding:0;font-size:0;gap:0}
+ #dock{flex:1;justify-content:center}
+ #families button{min-height:29px;font-size:12px}
+ #tools{flex:initial}#tools button{width:8.8vw}
+ #pickInk{min-width:40px;font-size:11px;gap:4px;min-height:48px}
+ #pickInk svg{width:24px;height:27px}
+}
+@media(max-width:550px){
+ .brand{display:none}
+ #zoom{display:none}
+ #tools button{width:calc((100vw - 167px)/6);max-width:50px}
+ #dock:has(#tool5[hidden]) #pickInk{display:none}
+ #dock:has(#tool5[hidden]) #tools button{width:calc((100vw - 118px)/6)}
+ #tools #tool5{width:16vw}
+ #families button{padding:0 5px;font-size:11px}
+ #play span{display:none}#play{padding:0}
+ #speaker{display:flex}
+}
+@media(max-width:440px){
+ #saveWork{display:none}
+ header button,header #share,header #open{width:10.7vw;min-width:0}
+ .nibList button{gap:6px;padding:7px}
+ .nibList svg{width:38px}
+ .nibList small{font-size:10px}
+ .nibList canvas{width:25%}
+}
+@media(max-width:360px){#tools button{font-size:0}#tools #tool6{font-size:0}}
+@media(max-height:590px){#families button{min-height:25px}#pickInk{min-height:40px;font-size:0;gap:0}}
+
+#families svg{width:19px;height:19px}
+#pickInk.on{color:#ffb88c;outline:1px solid #ffb88c}
+#tools #tool5.active svg{transform:scale(1.05)}
+#palette{margin-top:14px}
+@media(min-width:921px) and (max-width:1030px){#families svg{display:none}}
+@media(max-width:700px){#families svg{display:none}}
+@media(min-width:701px) and (max-width:920px){#families button{gap:4px;min-width:93px}}

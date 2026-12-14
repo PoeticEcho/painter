@@ -1,0 +1,73 @@
+/* One labelled entry point, independent of the selected drawing family. */
+#play{white-space:nowrap;gap:6px}
+#play svg{width:19px;height:19px}
+#backHub{margin:-5px 8px -5px -7px;color:#ffc19b}
+#backHub svg{transform:rotate(180deg)}
+#backHub:not([hidden])+#heading{flex:1}
+#dialog:has(.toolHub),#dialog:has(.soundDesk){width:min(896px,95vw);padding:18px 22px 22px}
+#dialog:has(.toolHub) #content,#dialog:has(.soundDesk) #content{margin-top:13px}
+#dialog:has(.toolHub) #heading,#dialog:has(.soundDesk) #heading{font-size:21px}
+.soundBar{display:flex;align-items:center;gap:12px;background:#202024;padding:5px 7px;border-radius:15px}
+.soundBar label{margin:0;white-space:nowrap;font-size:14px;font-weight:600}
+.soundBar input[type=range]{margin:0;flex:1;min-width:38px;height:40px;touch-action:none}
+.soundBar output{min-width:42px;text-align:center}
+.soundBar button{color:#ffd1b3;font-size:14px;min-height:44px;padding:0 13px;border:1px solid #ffad882e;background:#ffad8812}
+#soundToggle{width:44px;color:#ffaf86;border:0;background:none;padding:0}
+#soundToggle[aria-pressed=false]{color:#b5b5bd}
+#content .hubBand,#content .soundGroups section{border:0;padding:0}
+#dialog .hubBand h3,#dialog .soundGroups h3{font-size:13px;color:#cdcbd3;margin:14px 0 7px;letter-spacing:.02em}
+.hubTiles{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:8px}
+#content .hubTiles button,#content .hubTiles #openPicnic{display:flex;grid-column:auto;flex-direction:column;align-items:center;justify-content:center;gap:7px;border:1px solid #ffffff0e;border-radius:13px;padding:6px 1px;min-width:0;min-height:73px;color:#faf9fd;font-size:14px;line-height:1.2;font-weight:600;letter-spacing:-.025em;background:#38383e;white-space:nowrap}
+.hubTiles svg,.hubTiles #openPicnic img{width:27px;height:27px;object-fit:cover;border-radius:5px;color:var(--tint)}
+.tone0{--tint:#ffb08d}.tone1{--tint:#e1baff}.tone2{--tint:#90ded3}.tone3{--tint:#a8cbff}
+#content .tone1 .hubTiles button{background:#3b3649}
+#roseNow svg{color:#f0aecc}#skyNow svg{color:#ffdd88}#mirrorNow svg{color:#95dfde}
+#content .hubTiles button:is(:focus-visible,:active),#content .hubTiles #openPicnic:active{background:#51505a;border-color:var(--tint)}
+@media (hover:hover){#content .hubTiles button:hover,#content .hubTiles #openPicnic:hover{background:#494951}}
+#content .soundDesk p{font-size:13px;margin:10px 0 0}
+.mixGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.soundGroups section:nth-child(2) .mixGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.soundGroups section:nth-child(3) .mixGrid{grid-template-columns:repeat(6,minmax(0,1fr))}
+.mixRow{display:grid;grid-template-columns:40px 1fr auto;align-items:center;border:1px solid #ffffff0e;background:#38383e;border-radius:12px;padding:3px 8px 1px 0}
+.mixRow.liveSound{background:#493a34;border-color:#ffa77488}
+.mixRow label{margin:0;white-space:nowrap;font-size:13px;letter-spacing:-.04em;color:white;font-weight:600}
+.mixRow label small{display:none}
+.mixRow output{font-size:11px;text-align:right}
+.mixRow button{min-height:40px;color:#eed9c9}
+.mixRow button svg{width:17px;height:17px}
+.mixRow input[type=range]{touch-action:none;margin:-3px 0 0 10px;width:calc(100% - 13px);min-width:0;height:31px;grid-column:1/-1}
+#dialog:has(.toolHub,.soundDesk) button:focus-visible{outline:2px solid #ffd8be;outline-offset:1px}
+@media(max-width:955px){
+ .soundGroups section:nth-child(3) .mixGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .mixGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #content .hubTiles button,#content .hubTiles #openPicnic{font-size:13px}
+}
+@media(max-width:730px){
+ #dialog:has(.toolHub),#dialog:has(.soundDesk){padding:16px 13px}
+ .hubTiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ #content .hubTiles button,#content .hubTiles #openPicnic{gap:5px;min-height:62px}
+ .hubTiles svg,.hubTiles #openPicnic img{width:23px;height:23px}
+ #content .soundGroups section .mixGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .soundBar{gap:4px;padding:3px}
+ .soundBar button{padding:0 9px;font-size:13px}
+}
+@media(max-width:550px){
+ .soundBar label,.soundBar button:not(#soundToggle) svg{display:none}
+ #content .soundGroups section .mixGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #dialog:has(.toolHub,.soundDesk)>.row{position:sticky;top:-16px;z-index:2;background:var(--panel);padding-block:7px}
+}
+@media(max-height:660px) and (min-width:731px){
+ #dialog .hubBand h3{margin:7px 0 4px}
+ #content .hubTiles button,#content .hubTiles #openPicnic{min-height:56px;flex-direction:row;gap:6px;font-size:13px}
+ .hubTiles svg,.hubTiles #openPicnic img{width:20px;height:20px}
+}
+#dialog:has(#stickerGrid){width:min(670px,95vw)}
+#stickerGrid{grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
+#stickerGrid button{font-size:13px;min-width:0;padding:6px 0;gap:4px}
+#stickerGrid svg{width:clamp(36px,6.5vh,55px);height:clamp(36px,6.5vh,55px)}
+@media(max-width:540px){
+ #stickerGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #stickerGrid svg{width:37px;height:37px}
+ .stampOptions .seg button{font-size:12px}
+ #dialog:has(#stickerGrid){padding:14px}
+}
