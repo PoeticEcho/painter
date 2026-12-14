@@ -1,5 +1,7 @@
 # Impasto · 물감 작업실 v14.4 · 무료 웹 베타
 
+🎨 **바로 열기: <https://kidpainter.vercel.app>** (기본 화면이 안 열리면 <https://kidpainter.vercel.app/start/>)
+
 iPad의 손가락과 펜으로 그림을 그리는 정적 웹앱입니다. 사진의 색을 격자에서 꺼내 두꺼운 물감을 찍거나, 빈 바탕에 다섯 가지 도구로 선을 그릴 수 있습니다. 사진과 그림은 같은 브라우저의 IndexedDB에 보관합니다.
 
 ## v14.4를 처음 열 때
