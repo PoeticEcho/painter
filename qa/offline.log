@@ -2,6 +2,7 @@ PASS long hold, 8-drop limit, one undo, rotation, blur and cancellation rollback
 PASS direct squeeze grouped undo, redo, pointer cancel, outside release
 PASS empty and cancelled samples, mixed pigment pick, flip, undo, presets, auto mode, file validation
 PASS quiz pickup transfers the local pigment field and leaves score and progress intact
+PASS standalone shelf delete and cancel keep the draft
 PASS independent quiz, daily restore, saved oil paint, tapping, quarter drops, recipe file round-trip, malformed file, practice reveal
 PASS DOMContentLoaded, blocked database, manual drawing, autosave suspended, late open closed
 PASS DOMContentLoaded, timeout database, manual drawing, autosave suspended, late open closed
@@ -37,9 +38,12 @@ PASS duplicate keeps selected tool, redo, layer contents and restart, isolated f
 PASS eleven help topics, 100 new strokes require only 100 new pack operations, rewritten branch persists
 PASS quota failure, safe retry, corrupt journal rejection and stale-tab overwrite prevention, file export remains available
 PASS toolbox destinations, Korean CSS and paint tube names
+PASS immediate first sample, painted stroke resets first slot and consecutive second sample blends
 PASS restored palette field, swapped local colours, direct return and saved paint reuse
 PASS smart region, water and oil, v10 saved undo then redo, identical pixels and elevation
 PASS picked brush on artwork, undo, file restore, redo, journal and shelf
 PASS two-colour tilt and rotation through 0 degrees, invalid pose guard, exact saved pixels
 PASS studio palette, autosave, malformed material rejection and IMPBOX2 recovery
+PASS modeless painting, single pickup, delete cancellation, durable deletion, history and active brush intact
 PASS five puzzles, 100% via tube presses, best recovery, shelf, isolated undo
+PASS switching away closes palette, hidden for dry nibs and visible for water

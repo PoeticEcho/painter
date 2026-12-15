@@ -11,6 +11,7 @@ function boot(){
  function parse(html){
   for(const [,type,id] of html.matchAll(/<(\w+)[^>]*?\sid="(pl-[^"]+)"/g)){
    const el=type==='canvas'?createCanvas(100,100):{set innerHTML(v){parse(v)},setPointerCapture(){},setAttribute(){},style:{},classList:{add(){},remove(){},toggle(){}}}
+   if(type==='dialog'){el.showModal=()=>el.open=true;el.close=()=>el.open=false}
    el.getBoundingClientRect=()=>({left:0,top:0,right:100,bottom:100,width:100,height:100})
    nodes['#'+id]=el
   }
@@ -92,7 +93,7 @@ async function run(){
  }
  const colors=()=>item('draft').brush.pickup
  click('pick');pick(1,1);pick(29,65,true);pick(70,60)
- assert.equal(el('pickDone').disabled,true);click('pickCancel')
+ assert.equal(el('pickDone').disabled,false);assert.equal(el('flip').disabled,true);click('pickCancel')
  assert.equal(colors(),undefined)
  click('pick');pick(29,65);pick(70,60)
  assert(!el('pickDone').disabled)
@@ -131,6 +132,12 @@ async function run(){
  click('home');click('resume')
  assert.equal(item('game').level,3);click('reveal');click('next')
  assert.equal(item('stats').wins,1)
+ const prior=item('shelf'),draftBefore=item('draft')
+ click('shelf');click('del0');click('cancelDelete')
+ assert.deepEqual(item('shelf'),prior)
+ click('del0');await click('deletePaint')
+ assert.deepEqual(item('shelf'),prior.slice(1));assert.deepEqual(item('draft'),draftBefore)
+ console.log('PASS standalone shelf delete and cancel keep the draft')
  console.log('PASS independent quiz, daily restore, saved oil paint, tapping, quarter drops, recipe file round-trip, malformed file, practice reveal')
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

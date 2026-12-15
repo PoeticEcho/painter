@@ -9,9 +9,9 @@ PASS soft eraser rim and core, 800px overlap, edge clipping, height, multi-layer
 PASS diagonal full-scan pixel oracle, both layers, height, four impact tools and sparse undo/redo
 PASS bounded bucket region, shared queue, restored fill boundary and two-layer redo
 PASS 2048x1536 diagonal refresh 204392 / 2854800 pixels, full-canvas cache fallback
-fill: 5.297ms
+fill: 5.3ms
 PASS closed 1px, similar colors, outside, refill, diagonals, corner, full paper 256 256
-fill: 251.979ms
+fill: 112.418ms
 PASS closed 1px, similar colors, outside, refill, diagonals, corner, full paper 2048 1536
 PASS colouring sheet outline, locked section and bucket
 PASS 24 stamps, 11 pens, v2 sample, validation, isolated layers, eraser, bucket, opacity, ribbon joins, playback
@@ -29,22 +29,24 @@ PASS long hold, 8-drop limit, one undo, rotation, blur and cancellation rollback
 PASS direct squeeze grouped undo, redo, pointer cancel, outside release
 PASS empty and cancelled samples, mixed pigment pick, flip, undo, presets, auto mode, file validation
 PASS quiz pickup transfers the local pigment field and leaves score and progress intact
+PASS standalone shelf delete and cancel keep the draft
 PASS independent quiz, daily restore, saved oil paint, tapping, quarter drops, recipe file round-trip, malformed file, practice reveal
 PASS horizontal and vertical gaps 0–4 against every setting, protected lines and mask replay
 PASS diagonal bridge, transparent alpha barrier, tolerance and current sheet
 PASS 120 randomized flood comparisons, bitset fallback, truncated and invalid runs
 PASS full sheet 1 12 0.0 ms search 4 base64 chars
 PASS full sheet 12 1 0.0 ms search 4 base64 chars
-PASS full sheet 2048 1536 112.0 ms search 8 base64 chars
+PASS full sheet 2048 1536 52.3 ms search 8 base64 chars
 PASS closed antialiased circle, protected edge pixels 890
 PASS all slider positions, cap and numeric controls, independent limits, v3 history and rejection of invalid widths
 PASS 25 material profiles, smooth continuous loops and preview bounds
 PASS 25 distinct sounds, waveform bounds, pitch, pressure, volume, mute, storage, throttling, voice limit, unsupported audio
 PASS continuous friction, one source per stroke with gain and release
-PASS 656 CSS px at DPR 2 → 1312×738 standard progressive paint and highlights
-PASS 350 CSS px at DPR 3 → 1056×594 standard progressive paint and highlights
-PASS 730 CSS px at DPR 3 → 1920×1080 standard progressive paint and highlights
-PASS 350 CSS px at DPR 3 → 960×540 low-memory progressive paint and highlights
+PASS 656 CSS px at DPR 2 → 1648×927 standard progressive paint and highlights
+PASS 350 CSS px at DPR 3 → 1280×720 standard progressive paint and highlights
+PASS 730 CSS px at DPR 3 → 2192×1233 standard progressive paint and highlights
+PASS 350 CSS px at DPR 3 → 1280×720 low-memory progressive paint and highlights
+PASS 1250 CSS px at DPR 3 → 2560×1440 standard progressive paint and highlights
 PASS preview cancellation, drag mass, compact undo, rapid taps, resize, stirring and close cleanup
 PASS v5 multi-frame gesture, redo, raw fallback, legacy, backup checksums, malformed files and safety limits
 PASS retry reads, palette 5+1, tips 3+1, rollback and backup after failed deletion
@@ -107,9 +109,12 @@ PASS duplicate keeps selected tool, redo, layer contents and restart, isolated f
 PASS eleven help topics, 100 new strokes require only 100 new pack operations, rewritten branch persists
 PASS quota failure, safe retry, corrupt journal rejection and stale-tab overwrite prevention, file export remains available
 PASS toolbox destinations, Korean CSS and paint tube names
+PASS immediate first sample, painted stroke resets first slot and consecutive second sample blends
 PASS restored palette field, swapped local colours, direct return and saved paint reuse
 PASS smart region, water and oil, v10 saved undo then redo, identical pixels and elevation
 PASS picked brush on artwork, undo, file restore, redo, journal and shelf
 PASS two-colour tilt and rotation through 0 degrees, invalid pose guard, exact saved pixels
 PASS studio palette, autosave, malformed material rejection and IMPBOX2 recovery
+PASS modeless painting, single pickup, delete cancellation, durable deletion, history and active brush intact
 PASS five puzzles, 100% via tube presses, best recovery, shelf, isolated undo
+PASS switching away closes palette, hidden for dry nibs and visible for water

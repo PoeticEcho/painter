@@ -1861,7 +1861,9 @@ const Pigment=(()=>{
  }
  function pairLabels(r){
   if(!r?.brush?.split)return null
-  return r.brush.pickup?.map(label)||pair(r.pigmentsQ4)?.map(i=>names[i])||null
+  const duo=r.brush.pickup
+  if(duo&&duo[0].every((n,i)=>n===duo[1][i]))return [label(duo[0])]
+  return duo?.map(label)||pair(r.pigmentsQ4)?.map(i=>names[i])||null
  }
  return {label,pairLabels,names,one,sum,pair,rgb,css,lab,delta,points,score,levels,mission,validQ,valid,recipe,params}
 })()
@@ -2571,7 +2573,13 @@ function range(id,text,value,min,max,unit,update){
  input.oninput=()=>{render();update(+input.value)};render();return el
 }
 let panelTab='settings',lastInk='#ff705d',sampled='#eacdbb',sizeTimer,sizeDrag=null
+let paletteEvents=null
+function paintNibActive(){return tool===5&&activeNib==='water'&&!magic}
 function syncInk(){
+ const enabled=paintNibActive()
+ $('paletteRail').hidden=!enabled
+ if(!enabled)paletteEvents?.hide()
+
  let value=color||sampled
  document.documentElement.style.setProperty('--ink',value)
  const sides=Pigment.pairLabels(loadedPaint)
@@ -2584,8 +2592,8 @@ function syncInk(){
  $('inkButton').title=title+' · 색 고르기'
  $('tune').title=title+' · 색상과 도구 설정'
  $('tune').setAttribute('aria-label',$('tune').title)
- const picked=sides&&(loadedPaint.brush.pickup||Pigment.pair(loadedPaint.pigmentsQ4).map(i=>Pigment.rgb(Pigment.one(i))))
- const face=picked?'linear-gradient(120deg,rgb('+picked[0]+') 49%,rgb('+picked[1]+') 51%)':value
+ const picked=sides?.length===2&&(loadedPaint.brush.pickup||Pigment.pair(loadedPaint.pigmentsQ4).map(i=>Pigment.rgb(Pigment.one(i))))
+ const face=sides?.length===1?'rgb('+loadedPaint.brush.pickup[0]+')':picked?'linear-gradient(120deg,rgb('+picked[0]+') 49%,rgb('+picked[1]+') 51%)':value
  document.documentElement.style.setProperty('--ink-face',face)
  document.body.classList.toggle('from-photo',!color)
 }
@@ -3073,6 +3081,7 @@ stage.onpointerdown=e=>{
  // A touch arriving while a pen is down is usually the heel of a hand.
  // Do not enter pinch mode or cancel the in-progress pen stroke.
  if(PenInput.ignore(e)||SmartBucket.active)return
+ if(document.activeElement?.closest?.('#paintLab.pl-hud'))document.activeElement.blur()
  if(down?.pencil&&e.pointerType==='touch')return
  if(e.pointerType==='pen'&&pointers.size&&!down?.pencil)cancel()
  $('sizeHint').hidden=true;finish()
@@ -3222,6 +3231,7 @@ stage.onpointerup=e=>{
  if(!down.list.length&&tool===5){RecentPaint.stop();down=null;return}
  if(!down.list.length){let p=point(down.start,-.76+(Math.random()-.5)*.54,force());down.list.push(p);strike(p)}
  paintedSamples+=down.list.length;RecentPaint.commit(down.list);historyList.push(down.list);future=[];down=null;controls();save();drawer(false)
+ if(paintNibActive())paletteEvents?.painted()
 }
 stage.onpointercancel=e=>{if(pointers.has(e.pointerId))cancel()}
 stage.onlostpointercapture=e=>{if(pointers.has(e.pointerId))cancel()}
@@ -3234,7 +3244,7 @@ for(let event of ['contextmenu','dragstart','selectstart','gesturestart','gestur
 }
 document.addEventListener('touchmove',e=>{if(!e.target.closest('dialog,aside')||e.touches.length>1)e.preventDefault()},{passive:false})
 document.addEventListener('keydown',e=>{
- if(document.getElementById("paintLab")?.open||SmartBucket.active||dialog.open||document.body.classList.contains('busy')||switching||e.isComposing||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return
+ if(document.getElementById("paintLab")?.matches?.(":modal")||e.target?.closest?.("#paintLab")||SmartBucket.active||dialog.open||document.body.classList.contains('busy')||switching||e.isComposing||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'&&!down&&!sizeDrag){e.preventDefault();saveWork();return}
  if(e.key==='Escape'){setPicking(false);original(false);drawer(false)}
@@ -6924,7 +6934,7 @@ const DeskUI=(()=>{
    ['penTip','그리기와 지우개','붓 종류를 눌러 연필, 사인펜, 형광펜, 마커, 물감붓을 골라요. 지운 뒤 크기 막대 위에 표시된 도구를 누르면 다시 그릴 수 있어요. 페인트통의 설정에서 보이는 층 전체 또는 현재 층의 경계를 골라요. 작은 틈은 최대 3px까지 보정해요. 색은 선택한 층에만 들어가요.'],
    ['tune','손가락과 펜, 크기 조절','도구함에서 자동, 손 모드, 펜 전용을 골라요. 자동에서는 손가락은 일정한 굵기로, 필압이 감지되는 펜은 힘에 따라 그려요. 손 모드에서는 펜도 같은 굵기예요. 펜 필압에서 굵기 반응을 고르고 시험해 보세요. 도구 막대 위치도 도구함에서 바꿔요. 위로 밀면 굵어지고, 아래로 밀면 가늘어져요. 막대를 누른 채 캔버스 쪽으로 조금 당기면 미세 조절이 돼요. 아래 px를 눌러 최대 크기를 바꿔요. 손 모드에서는 손가락으로 화면을 옮기거나 확대해요. 펜 전용은 캔버스의 터치를 막아요. 막대의 손이나 펜을 다시 누르면 자동으로 돌아가요.'],
    ['dropper','색과 나만의 붓','동그라미를 누르면 팔레트가 열려요. 색 추출을 누르고 그림을 짚어 보세요. 도구함의 내 붓에서 직접 만든 그림이나 지원되는 붓끝을 가져와요. 시험한 붓은 닫기 전에 저장해 주세요.'],
-   ['blend','튜브로 만든 물감','물감판 🎨을 누르면 마지막에 섞던 물감과 저장한 물감이 열려요. 두 점을 찍으면 두 색을 묻혀 바로 그려요. 손이나 나이프로 밀어 보세요. 수채화는 물을, 유화는 오일이나 젤을 더해요. 시험지에 직접 그은 뒤 물감째 쓰기를 누르세요. 색만 쓰기는 현재 도구의 기본색만 바꿔요. 색상 메뉴의 내 물감에서 작품에 쓴 배합도 다시 꺼낼 수 있어요.'],
+   ['blend','튜브로 만든 물감','물감붓을 고른 뒤 🎨에서 한 번 찍으면 한 색, 연달아 두 번 찍으면 두 색으로 그려요. 그린 뒤에는 다시 첫 색부터 골라요. 위쪽 손잡이로 옮기거나 −로 접을 수 있어요. 내 물감에서 저장한 배합을 삭제할 수 있어요. 손이나 나이프로 밀어 보세요. 수채화는 물을, 유화는 오일이나 젤을 더해요. 시험지에 직접 그은 뒤 물감째 쓰기를 누르세요. 색만 쓰기는 현재 도구의 기본색만 바꿔요. 색상 메뉴의 내 물감에서 작품에 쓴 배합도 다시 꺼낼 수 있어요.'],
    ['spark','색깔 퀴즈','내 색과 목표색이 95% 이상 비슷해지면 성공이에요. 99%에 도전한 뒤 최고 점수를 누르면 그 배합으로 돌아가요. 이 색으로 그리기에서 물이나 유화 매질을 조절해 보세요. 별도 퀴즈에서 받은 .impastopaint 파일은 색 섞기 → 불러오기로 열어요.'],
    ['mallet','사진으로 물감 놀이','새 작품에서 사진을 골라 바탕을 정해요. 망치를 오래 누를수록 물감이 멀리 퍼져요. 나이프, 평붓, 스펀지도 써 보세요. 위쪽 격자로 사진의 색을 가져올 칸을 확인해요. 토끼와 개구리의 완성작은 예시 이미지예요.'],
    ['spark','만다라와 스타샤워','도구함에서 만다라를 누르고 그리기 시작을 눌러요. 갈래 수가 표시된 톱니를 누르면 다시 설정해요. 스타샤워는 검은 새 종이에서 시작해요. 새 작품을 누르면 같은 놀이를 계속할 수 있어요. 버리기를 고르면 보관하지 않은 내용이 사라져요.'],
@@ -6933,7 +6943,7 @@ const DeskUI=(()=>{
    ['save','보관과 파일 저장','자동 저장은 이 브라우저에서 마지막으로 그리던 그림을 이어 줘요. 저장에서 내 그림에 사본 보관을 선택하면 지금 상태를 따로 남겨요. 사이트 데이터를 지우면 둘 다 사라질 수 있어요. 소중한 그림은 .impasto 파일로 저장해 주세요. 다른 기기로 옮기거나 홈 화면에 설치하기 전에는 저장·백업에서 전체 백업을 받아 두세요.'],
    ['share','공유와 개인 정보','공유에서 서명, PNG, 투명 PNG, JPG를 골라요. 작가 기록은 공유할 때마다 꺼져 있어요. 켜면 받는 사람이 필명과 작품 ID, 내보낸 시각을 읽을 수 있어요. 편집용 작품 파일에는 원본 사진, 숨긴 층과 붓도 들어가요. 어른과 함께 확인한 다음 공유해요.']
   ]
-  modal('작업실 사용법 · v16.5','<div class="shortGuide">'+topics.map(([glyph,label,body])=>'<details name="helpTopic"><summary>'+icon(glyph)+label+'</summary><p>'+body+'</p></details>').join('')+'</div><button class="primary" id="ok">그림으로 돌아가기</button>')
+  modal('작업실 사용법 · v16.7','<div class="shortGuide">'+topics.map(([glyph,label,body])=>'<details name="helpTopic"><summary>'+icon(glyph)+label+'</summary><p>'+body+'</p></details>').join('')+'</div><button class="primary" id="ok">그림으로 돌아가기</button>')
  }
  function options(){
   return '<div class="deviceOpts"><div class="sideOpts" role="group" aria-label="도구 막대 위치"><span>도구 막대</span><button id="railLeft">왼쪽</button><button id="railRight">오른쪽</button></div>'+
@@ -7195,7 +7205,7 @@ const paintShine=Float32Array.from({length:4097},(_,i)=>.84*(i/4096)**180+.115*(
 const paintFill=Float32Array.from({length:4097},(_,i)=>.32*(i/4096)**100)
 // Motion and pigment mass live on a fixed lattice. Lighting is evaluated separately
 // at display resolution. Neither the view's dimensions nor the animation affect scoring.
-function pigmentBoard(view,config,quality=0){
+function pigmentBoard(view,config,quality=1){
  const low=typeof navigator!=='undefined'&&(navigator.deviceMemory<=2||navigator.hardwareConcurrency<=2)
  const W=low?224:352,H=W*9/16,N=W*H
  const ctx=view.getContext('2d'),z=new Float32Array(N),sx=z.slice(),sy=z.slice(),vx=z.slice(),vy=z.slice()
@@ -7208,8 +7218,12 @@ function pigmentBoard(view,config,quality=0){
  const rect=()=>view.getBoundingClientRect?.()
  function fit(moving){
   const w=rect()?.width||(view.id==='pl-art'?710:460),dpr=typeof devicePixelRatio==='number'?devicePixelRatio:1
-  const target=quality===2?clamp(Math.ceil(w),480,800):quality===1?clamp(Math.ceil(w*Math.max(2,dpr)),1088,2304):clamp(Math.ceil(w*Math.max(1.5,dpr)),low?544:768,low?960:1920)
-  const width=16*Math.ceil((moving?Math.min(target,quality===2?432:slow>=2||low?512:quality===1?1024:800):target)/16)
+  // Keep pigment mass and hit testing independent of display density.
+  // Normal mode keeps a full-resolution surface on low-power devices too.
+  const high=quality===1
+  const target=high?clamp(Math.ceil(w*Math.max(2.5,dpr)),1280,2560):clamp(Math.ceil(w*Math.max(1.5,dpr)),768,1600)
+  const live=high?(slow>=2||low?768:1280):(slow>=2||low?512:800)
+  const width=16*Math.ceil((moving?Math.min(target,live):target)/16)
   if(!image||width!==view.width){
    view.width=width;view.height=width*9/16
    image=ctx.createImageData(view.width,view.height)
@@ -7565,7 +7579,7 @@ function paintLab(root,host){
  const str=q=>q.map((a,i)=>a?P.names[i]+' '+a/4:'').filter(Boolean).join(' · ')
  const tone=q=>P.label(P.rgb(q))
  const recipeTitle=v=>P.pairLabels(v)?.join(' + ')||tone(v.pigmentsQ4)
- let wetDraft=null,fromRail=false
+ let wetDraft=null,openPickup=null,afterStroke=null
  const empty=()=>P.recipe(Q,'water',0,65)
  const which=r=>r.medium.kind==='water'?'수채화':r.medium.kind==='gel'?'유화 · 젤':'유화 · 오일'
  const tag=(id,title,cls='')=>'<button type="button" class="'+cls+'" id="pl-'+id+'">'+title+'</button>'
@@ -7583,9 +7597,7 @@ function paintLab(root,host){
  let stats=get('stats',{wins:0,perfect:0,run:0,longest:0,days:{}}),shelf=get('shelf',[])
  shelf=Array.isArray(shelf)?shelf.filter(P.valid).slice(0,120):[]
  let sound=get('sound',true),quiet=get('quiet',false)
- let family=get('family',0),leftHand=get('left',false),quality=get('quality',0)
- if(![0,1,2].includes(quality))quality=0
- const qualityNames=['자동','선명하게','가볍게']
+ let family=get('family',0),leftHand=get('left',false),quality=get('quality',1)===2?2:1
  if(!stats?.days||typeof stats.days!=='object')stats={wins:0,perfect:0,run:0,longest:0,days:{}}
  for(const [key,v] of Object.entries(stats.days))if(!/^\d{8}$/.test(key)||!P.validQ(v?.q)||!Number.isInteger(v.best))delete stats.days[key]
  const press=(id,state)=>$(id)?.setAttribute('aria-pressed',String(!!state))
@@ -7595,17 +7607,22 @@ function paintLab(root,host){
   on('dismiss',()=>box.close());init();box.showModal()
  }
  function settings(){
-  popup('물감실 설정',group([tag('sound','소리'),tag('left','왼손')])+'<b>물감판 해상도</b>'+group(qualityNames.map((n,i)=>tag('quality'+i,n)))+'<small>튜브를 물감판으로 끌어 한 줄로 짜 보세요. 길게 누르면 최대 8방울이 나와요. 두 점 찍기로 붓 양쪽에 다른 색을 묻혀 보세요. 왼손 모드는 넓은 화면에서 물감판을 오른쪽에 둬요.</small><small>숫자 1~8로 튜브 선택 · H 힌트 · Ctrl/⌘ Z 되돌리기</small>',()=>{
+  const toggle=(id,title)=>tag(id,'<span>'+title+'</span><span id="pl-'+id+'State"></span><i aria-hidden="true"></i>','pl-toggle')
+  popup('물감실 설정','<div class="pl-config"><strong>물감판 해상도</strong><div class="pl-resolution">'+tag('quality1','고해상도')+tag('quality2','일반')+'</div>'+
+   toggle('quiet','물감 움직임')+toggle('sound','효과음')+toggle('left','왼손 모드')+'</div>',()=>{
    function sync(){
-    $('sound').textContent=sound?'소리 켬':'소리 끔'
-    $('left').textContent=leftHand?'왼손 켬':'왼손 끔'
-    press('sound',sound);press('left',leftHand)
-    qualityNames.forEach((n,i)=>{press('quality'+i,i===quality);$('quality'+i).classList.toggle('sel',i===quality)})
+    for(const [id,value] of [['sound',sound],['quiet',!quiet],['left',leftHand]]){
+     $(id).setAttribute('role','switch')
+     $(id).setAttribute('aria-checked',String(value))
+     $(id+'State').textContent=value?'켬':'끔'
+    }
+    for(const i of [1,2]){press('quality'+i,i===quality);$('quality'+i).classList.toggle('sel',i===quality)}
     root.classList?.toggle('pl-left',!!leftHand)
    }
+   on('quiet',()=>{quiet=!quiet;put('quiet',quiet);board?.quiet(quiet);sync()})
    on('sound',()=>{sound=!sound;put('sound',sound);sync();chime()})
-   on('left',()=>{leftHand=!leftHand;put('left',leftHand);sync()})
-   qualityNames.forEach((n,i)=>on('quality'+i,()=>{quality=i;put('quality',i);board?.quality(i);sync()}))
+   on('left',()=>{leftHand=!leftHand;put('left',leftHand);sync();host?.align?.()})
+   for(const i of [1,2])on('quality'+i,()=>{quality=i;put('quality',i);board?.quality(i);sync()})
    sync()
   })
  }
@@ -7644,17 +7661,30 @@ function paintLab(root,host){
  }
  function stop(){
   stopHolding();rememberSurface()
-  board?.destroy();board=null;hand=null;clearTimeout(timer);fromRail=false
+  board?.destroy();board=null;hand=null;clearTimeout(timer);openPickup=null;afterStroke=null
  }
  function shell(next,body){
   stop();page=next;root.scrollTop=0
   root.classList?.toggle('pl-left',!!leftHand)
-  root.innerHTML=`<div class="pl-wrap pl-page-`+next+`"><div class="pl-head">
+  const hud=host?.layout&&(next==='mix'||next==='shelf')
+  if(host?.layout)root.classList.remove('pl-sampling','pl-onMedia')
+  const top=hud?'<div class="pl-handle"><div id="pl-grip" title="끌어서 이동 · 두 번 눌러 위치 초기화"><i></i>내 물감판</div>'+tag('prefs','설정')+tag('fold','−')+tag('close','×')+'</div>'+
+   '<div class="pl-nav">'+tag('quick','찍어서 쓰기')+tag('mix','색 섞기',next==='mix'?'sel':'')+tag('shelf','내 물감',next==='shelf'?'sel':'')+'</div>':''
+  root.innerHTML=`<div class="pl-wrap pl-page-`+next+`">`+(top||`<div class="pl-head">
   <button id="pl-brand" aria-label="색 맞추기 홈"><span class="pl-icon"></span><span class="pl-word">Impasto</span></button>
   <nav>`+[ ['home','색 맞추기'],['mix','색 섞기'],['shelf','내 물감'] ].map(([k,t])=>tag(k,t,(next===k||k==='home'&&['game','end'].includes(next))?'sel':'')).join('')+
-  '</nav>'+tag('prefs','설정')+(host?tag('close','✕'):'')+'</div>'+body+
+  '</nav>'+tag('prefs','설정')+(host?tag('close','✕'):'')+'</div>')+body+
   '<dialog id="pl-popup" aria-label="상세 보기"></dialog><div id="pl-notice" role="status"></div><input type="file" id="pl-file" accept=".impastopaint,.json" hidden></div>'
-  on('brand',home);on('home',home);on('mix',()=>mix());on('shelf',()=>showShelf())
+  on('brand',home);on('home',home)
+  on('mix',()=>{if(page!=='mix')mix();else openPickup?.(false)})
+  on('quick',()=>{
+   if(page!=='mix')mix()
+   if(P.sum(r.pigmentsQ4))openPickup?.(true)
+   else say('먼저 아래 튜브에서 물감을 짜 보세요.')
+  })
+  on('shelf',()=>showShelf())
+  host?.layout?.(next)
+  if(hud)$('fold').setAttribute('aria-label','물감판 접기')
   on('prefs',settings)
   if(host){$('close').setAttribute('aria-label','그림으로 돌아가기');on('close',host.close)}
   $('file').onchange=async e=>{
@@ -7706,7 +7736,7 @@ function paintLab(root,host){
   on('day',()=>{if(game?.kind===2&&game.date===today()&&!game.finished)play();else begin(2)})
   on('practice',()=>begin(0));on('five',()=>begin(1));on('freemix',()=>mix());on('resume',play)
   const cover=P.recipe(Q,'gel',4)
-  const demo=pigmentBoard($('art'),()=>cover)
+  const demo=pigmentBoard($('art'),()=>cover,quality)
   demo.poster([0,3,2])
   demo.destroy()
  }
@@ -7855,24 +7885,38 @@ function paintLab(root,host){
    <span>`+label+' <strong id="pl-n'+i+'">0</strong></span></button>'+
    group([tag('minus'+i,'−'),tag('plus'+i,'+')])+'</div>'
  }
+ // Vector art is shared by the floating workbench and the standalone mixer.
+ function mixingBar(hud){
+  const paths={
+   hand:'<path fill="#ffd3a4" stroke="#ad6645" d="M12 29c-2-2-3-6-7-10-2-3 1-5 3-3l3 3V5a2.5 2.5 0 0 1 5 0v8c2-2 4-1 5 1 2-1 4 0 4 2 3-1 4 1 3 5l-2 8Z"/><path stroke="#c68553" d="M16 13v4m5-3v4m4-2v3"/>',
+   knife:'<path fill="#e1e8f1" stroke="#9caec4" d="M3 28Q1 26 7 17l5-6 7 7-6 5Q5 30 3 28Z"/><path stroke="#fff" d="m5 25 9-10"/><path stroke="#adbbcd" stroke-width="2.6" d="m16 16 2-5 5-2"/><path fill="#ffaf76" stroke="#c87950" d="M19 9 26 2q2-2 4 0t0 4l-7 7Z"/><path stroke="#805032" d="m20 8 4 4"/>',
+   even:['#ff7168','#ffb558','#ffdc63','#62d997','#63cbff','#bd91ff'].map((c,i)=>'<path transform="rotate('+i*60+' 16 16)" d="M16 2C25 2 30 14 16 16Q23 10 16 2Z" fill="'+c+'" stroke="none"/>').join('')+'<circle cx="16" cy="16" r="3.2" fill="#fff2ca" stroke="none"/>',
+   undo:'<path d="M11 6 4 13l7 7M5 13h12q10 0 10 9v3" stroke-width="2.8"/>',
+   redo:'<path d="m21 6 7 7-7 7m6-7H15Q5 13 5 22v3" stroke-width="2.8"/>',
+   clear:'<g stroke="#ffb09e" stroke-width="2.3"><path d="M5 8h22M12 8V4h8v4M8 11l1 15q0 2 2 2h10q2 0 2-2l1-15M13 14v9m6-9v9"/></g>',
+   pick:'<path d="M9 18 21 6l5 5-12 12-7 2Z" stroke-width="2.5"/><path d="m17 6 9 9" stroke-width="3"/><circle fill="#ffb789" stroke="none" cx="6" cy="27" r="3"/>'
+  }
+  const button=(id,label)=>tag(id,'<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+paths[id]+'</svg><span>'+label+'</span>')
+  return '<div class="pl-bar" role="group" aria-label="물감판 도구">'+button('hand','손')+button('knife','나이프')+button('even','고루 섞기')+(hud?'':button('pick','찍어서 쓰기'))+
+   button('undo','이전')+button('redo','이후')+button('clear','비우기')+'<span id="pl-total" role="status"></span></div>'
+ }
  function editor(quiz,field){
   const g=game,ids=quiz?P.levels[g.level][0]:[0,1,2,3,4,5,6,7]
   const left=quiz?`<div class="pl-top"><span>`+modes[g.kind]+'　/　'+levels[g.level]+'</span><strong>'+(g.i+1)+' / '+g.targets.length+'</strong></div>':''
+  const hud=!!host?.layout&&!quiz
   const picker=`<div id="pl-pickBar" hidden>
-    <span id="pl-pickHint" role="status"></span>`+tag('pickCancel','취소')+`</div>
+    <span id="pl-pickHint" role="status"></span>`+tag('pickCancel',hud?'색 섞기':'취소')+`</div>
     <div id="pl-pickDeck" hidden>
      <div class="pl-samples">`+tag('slot0','① 첫 색')+tag('flip','⇄')+tag('slot1','② 두 번째 색')+`</div>
      <canvas id="pl-streak" aria-label="두 색을 묻힌 붓의 시험 획"></canvas>
      <div class="pl-commit">`+tag('autoPair','자동 선택')+tag('pickDone','붓에 묻히기','go')+`</div>
-    </div>`
-  const boardHTML=`<div class="pl-main"><div class="pl-well">
+    </div>`+(hud?'<div id="pl-recent"></div>':'')
+  const boardHTML='<div class="pl-main">'+mixingBar(hud)+`<div class="pl-well">
     <canvas id="pl-pool" aria-label="물감판"></canvas>
-    <span class="pl-pin" id="pl-pin0" hidden>1</span><span class="pl-pin" id="pl-pin1" hidden>2</span><span id="pl-aim" hidden></span><span id="pl-guide">튜브를 누르거나 이곳으로 끌어 보세요</span>`+(quiz?'<p id="pl-clue" aria-live="polite"></p>':'')+`</div>
-    <div class="pl-tools">`+[tag('hand','손'),tag('knife','나이프'),tag('even','고루 섞기'),tag('pick','두 점 찍기'),tag('quiet','움직임')].join('')+`</div>
-    <div class="pl-actions">`+group([tag('undo','↶'),tag('redo','↷'),tag('clear','비우기')])+'<span id="pl-total"></span></div>'+
+    <span class="pl-pin" id="pl-pin0" hidden>1</span><span class="pl-pin" id="pl-pin1" hidden>2</span><span id="pl-aim" hidden></span><span id="pl-guide">튜브를 누르거나 이곳으로 끌어 보세요</span>`+(quiz?'<p id="pl-clue" aria-live="polite"></p>':'')+'</div>'+
     '<div class="pl-tubes" style="--tubes:'+ids.length+'">'+ids.map(tube).join('')+'</div>'+picker+'</div>'
   const compare=`<div class="pl-compare"><div><span id="pl-mineLabel">`+(quiz?'내 색':'다 섞이면')+`</span><div id="pl-my" role="img"></div></div>`+
-   (quiz?'<div><span>목표 · '+tone(g.targets[g.i])+'</span><div id="pl-target" role="img" style="background:'+P.css(g.targets[g.i])+'"></div></div>':'<div id="pl-recipe"></div><button type="button" id="pl-repick">두 점 찍기</button>')+'</div>'
+   (quiz?'<div><span>목표 · '+tone(g.targets[g.i])+'</span><div id="pl-target" role="img" style="background:'+P.css(g.targets[g.i])+'"></div></div>':'<div id="pl-recipe"></div><button type="button" id="pl-repick">찍어서 쓰기</button>')+'</div>'
   const gamePanel=quiz?'<div class="pl-round">'+left+'</div>'+`<div class="pl-meter"><span id="pl-meter"></span></div><div class="pl-top"><strong id="pl-match" aria-live="polite"></strong><span id="pl-flag"></span></div>`+
    group([tag('best','최고 —'),tag('first','첫 성공')])+
    group([tag('hint','힌트'),tag('reveal','예시'),tag('next','다음 색','go')])+tag('toMix','그림에 쓰기 →','full'):''
@@ -7886,15 +7930,42 @@ function paintLab(root,host){
     '<div class="pl-save"><input id="pl-name" type="text" maxlength="40" placeholder="내 물감 이름" aria-label="물감 이름">'+tag('save','저장')+tag('export','파일 받기')+'</div>'+
     group([tag('import','불러오기'),tag('double','두 배로'),host?tag('simple','간편 혼합'):''])+
     '<small id="pl-info">팔레트 전체를 고르게 섞은 색을 사용해요.</small>'
-  shell(quiz?'game':'mix',(quiz?'':'<div class="pl-tabs">'+tag('boardTab','물감판','sel')+tag('mediaTab','재료와 시험지')+'</div>')+'<div id="pl-editor" class="pl-editor '+(quiz?'game':'free')+'">'+boardHTML+'<div class="pl-side">'+compare+(quiz?gamePanel:materials)+'</div></div>')
-  for(const [id,title] of [['undo','되돌리기'],['redo','다시 실행'],['best','최고 배합 복구'],['first','첫 성공 배합 복구']])$(id)?.setAttribute('title',title)
+  shell(quiz?'game':'mix',(quiz?'':'<div class="pl-tabs">'+tag('boardTab','물감판','sel')+tag('mediaTab',hud?'매질 · 저장':'재료와 시험지')+'</div>')+'<div id="pl-editor" class="pl-editor '+(quiz?'game':'free')+'">'+boardHTML+'<div class="pl-side">'+compare+(quiz?gamePanel:materials)+'</div></div>'+(hud?'<div class="pl-use"><span id="pl-inkChip"></span><div><strong id="pl-current"></strong><small id="pl-detail"></small></div>'+tag('useNow','물감째 쓰기','go')+'</div>':''))
+  for(const [id,title] of [['hand','손으로 섞기'],['knife','미술 나이프로 섞기'],['even','고루 섞기'],['undo','이전 · 실행 취소'],['redo','이후 · 다시 실행'],['clear','물감판 비우기'],['best','최고 배합 복구'],['first','첫 성공 배합 복구']])$(id)?.setAttribute('title',title)
   function tab(second){
+   root.classList?.toggle('pl-onMedia',second)
    const id=second?'mediaTab':'boardTab'
    $('editor').classList.toggle('pl-material',second)
    for(const tab of ['boardTab','mediaTab']){$(tab).classList.toggle('sel',tab===id);press(tab,tab===id)}
   }
   if(!quiz)for(const id of ['boardTab','mediaTab'])on(id,()=>{if(!picking)tab(id==='mediaTab')})
-  let picking=null,showingMedia=false
+  let picking=null,showingMedia=false,fillRecent
+  if(hud){
+   on('useNow',()=>{
+    const v=clone(r)
+    v.brush.split=false;delete v.brush.pickup
+    if(host.apply(v,true))say(tone(v.pigmentsQ4)+' · 그림에 바로 칠해 보세요')
+   })
+   openPickup=want=>{
+    if(want===!!picking){if(!want)tab(false);return}
+    tab(false);pickMode(want)
+   }
+   function updateRecent(){
+    // Only pinned recipes belong here. Used paint remains available on
+    // the separate history tab, even when a saved card has been deleted.
+    const list=shelf.slice(0,5)
+    $('recent').innerHTML=list.map((v,i)=>{
+     const duo=v.brush.split&&v.brush.pickup
+     const face=duo?'linear-gradient(120deg,rgb('+duo[0]+') 49%,rgb('+duo[1]+') 51%)':P.css(v.pigmentsQ4)
+     return tag('recent'+i,'<i style="background:'+face+'"></i><small>'+name(recipeTitle(v))+'</small>')
+    }).join('')
+    list.forEach((v,i)=>{
+     $('recent'+i).title=(v.name||recipeTitle(v))+' · 바로 쓰기'
+     on('recent'+i,()=>{if(host.apply(clone(v),true))say(recipeTitle(v)+' · 붓에 묻혔어요')})
+    })
+   }
+   fillRecent=updateRecent
+  }
   undo=[];redo=[]
   board=pigmentBoard($('pool'),()=>r,quality);board.quiet(quiet);if(field)board.restore(field)
   else if(!quiz&&P.pair(r.pigmentsQ4))board.layOut()
@@ -7929,7 +8000,7 @@ function paintLab(root,host){
    $('guide').hidden=!!total
    $('total').textContent=total/4+'방울'+(quiz?'':'  ·  ±¼ 조절')
    $('undo').disabled=!undo.length;$('redo').disabled=!redo.length
-   $('pick').disabled=!total
+   if($('pick'))$('pick').disabled=!total
    $('even').disabled=$('clear').disabled=!total
    ids.forEach(i=>{
     $('n'+i).textContent=q[i]/4
@@ -7944,18 +8015,24 @@ function paintLab(root,host){
     $('name').placeholder=total?recipeTitle(r):'내 물감 이름'
     $('recipe').innerHTML=total?'<strong>'+tone(q)+' · '+col.toUpperCase()+'</strong><small>'+str(q)+'</small>':'<strong>나만의 물감</strong><small>탭 1방울 · 꾹 눌러 더 짜기</small>'
     for(const k of ['save','export','plain','apply','double'])$(k).disabled=!total
+    if(hud){
+     $('current').textContent=total?tone(q):'물감을 짜 보세요'
+     $('inkChip').style.background=total?col:'transparent'
+     $('detail').textContent=which(r)+' · '+r.medium.amountQ4/4+'방울 · 붓 '+r.brush.loadPct+'%'
+     $('useNow').disabled=!total
+    $('useNow').textContent=r.brush.split?'전체 색 쓰기':'물감째 쓰기'
+    }
     materialUI();paper()
    }
    persist()
   }
   function tools(){
    $('knife').classList.toggle('sel',knife);$('hand').classList.toggle('sel',!knife)
-   press('knife',knife);press('hand',!knife);press('quiet',!quiet)
-   $('quiet').textContent=quiet?'효과 끔':'효과 켬'
+   press('knife',knife);press('hand',!knife)
   }
   tools()
   on('knife',()=>{knife=true;tools()});on('hand',()=>{knife=false;tools()})
-  on('quiet',()=>{if(hold||hand)return;quiet=!quiet;put('quiet',quiet);board.quiet(quiet);tools()})
+
   on('undo',()=>restore(undo,redo));on('redo',()=>restore(redo,undo))
   on('even',()=>{if(hold||hand)return;mark();board.even();refresh()})
   on('clear',()=>{if(hold||hand)return;mark();r=empty();board.even();refresh()})
@@ -7991,10 +8068,39 @@ function paintLab(root,host){
    if(!color){$('pickHint').textContent='빈 곳이에요. 물감을 찍어 주세요.';return}
    const {slots,index}=picking
    picking.cursor=pos
+   if(picking.fresh)slots.fill(null)
    slots[index]={pos,color}
+   picking.fresh=false
    picking.index=1-index
+   if(hud)loadPicks()
+   else showPicks()
+  }
+  function sampledRecipe(){
+   const v=clone(r),first=picking.slots.find(Boolean)
+   if(!first)return null
+   // A single point coats both edges with the same colour. The second
+   // slot stays empty in the UI and the stored brush stays compatible.
+   v.brush.split=true
+   v.brush.pickup=picking.slots.map(s=>s?.color||first.color)
+   return v
+  }
+  function loadPicks(){
+   const v=sampledRecipe()
+   if(!v||!host.apply(v,true)){showPicks();return}
+   r=v;persist()
+   if(picking.slots.every(Boolean)){picking.fresh=true;picking.index=0}
    showPicks()
   }
+  // Only a committed artwork stroke ends a pending two-colour selection.
+  // A pan, cancelled pointer or tap on bare paper is not a paint stroke.
+  if(hud)afterStroke=()=>{
+   if(!picking||!picking.slots.some(Boolean))return
+   picking.index=0;picking.fresh=true
+   $('slot0').classList.add('pl-active');press('slot0',true)
+   $('slot1').classList.remove('pl-active');press('slot1',false)
+   $('pickHint').textContent='다음 색은 1번부터 찍어요'
+  }
+
   function showPicks(){
    const {slots,index}=picking,ready=slots.every(Boolean)
    for(let i=0;i<2;i++){
@@ -8005,8 +8111,15 @@ function paintLab(root,host){
     pin.hidden=true
     if(s?.pos)position(pin,s.pos,s.color)
    }
-   $('flip').disabled=$('pickDone').disabled=!ready
-   $('pickHint').textContent=ready?(index+1)+'번을 다시 찍거나 붓에 묻혀요':(index===0?'첫 번째':'두 번째')+' 색을 물감판에서 찍어요'
+   const any=slots.some(Boolean)
+   $('flip').disabled=!ready
+   $('pickDone').disabled=!any
+   $('pickHint').textContent=ready?'두 색이 준비됐어요':any?'한 색을 골랐어요. 한 번 더 찍으면 두 색이 돼요':'원하는 색을 찍어 보세요'
+   if(hud){
+    $('pickDone').textContent=any?'다시 묻히기':'찍어서 쓰기'
+    $('autoPair').hidden=true
+    $('pickHint').textContent=ready?'두 색을 묻혔어요 · 바로 그려요':any?'바로 그리거나 한 색 더 찍어요':'한 번 찍으면 한 색, 연달아 찍으면 두 색'
+   }
    const cv=$('streak')
    const first=slots.find(Boolean)
    cv.hidden=!first
@@ -8027,6 +8140,14 @@ function paintLab(root,host){
    sw.light()
   }
   function pickMode(open){
+   if(hud){
+    root.classList.toggle('pl-sampling',open)
+    $('quick').classList.toggle('sel',open);$('mix').classList.toggle('sel',!open)
+    if(open)fillRecent()
+    $('recent').hidden=!open
+    root.scrollTop=0
+    if(!open)refresh()
+   }
    $('editor').classList.toggle('pl-picking',open)
    $('pickBar').hidden=$('pickDeck').hidden=!open
    for(const id of ['boardTab','mediaTab'])if($(id))$(id).disabled=open
@@ -8035,8 +8156,9 @@ function paintLab(root,host){
    if(open){
     board.stop()
     // A saved brush can have one side replaced even on a fresh palette.
-    const slots=r.brush.pickup?.map(color=>({color}))||[null,null]
-    picking={slots,index:0,cursor:[.5,.5]}
+    const slots=(r.brush.split?r.brush.pickup:null)?.map(color=>({color}))||[null,null]
+    if(slots[0]&&P.pairLabels(r)?.length===1)slots[1]=null
+    picking={slots,index:0,cursor:[.5,.5],fresh:hud}
     $('autoPair').hidden=!r.brush.pickup
     pool.tabIndex=0
     pool.setAttribute?.('aria-label','물감판. 방향키로 이동하고 Enter로 색을 찍어요.')
@@ -8066,28 +8188,29 @@ function paintLab(root,host){
    if(!quiz)tab(false)
    pickMode(true)
   })
-  for(let i=0;i<2;i++)on('slot'+i,()=>{picking.index=i;showPicks()})
+  for(let i=0;i<2;i++)on('slot'+i,()=>{picking.index=picking.slots.some(Boolean)?i:0;picking.fresh=false;showPicks()})
   $('flip').setAttribute('aria-label','두 색 순서 바꾸기')
   $('flip').setAttribute('title','두 색 순서 바꾸기')
-  on('flip',()=>{picking.slots.reverse();showPicks()})
+  on('flip',()=>{picking.slots.reverse();if(hud)loadPicks();else showPicks()})
   on('pickCancel',()=>{
    pickMode(false)
-   if(fromRail){fromRail=false;return host.close()}
+
    if(!quiz)tab(showingMedia)
-   $(showingMedia?'repick':'pick').focus?.({preventScroll:true})
+   $(hud?'quick':showingMedia?'repick':'pick')?.focus?.({preventScroll:true})
   })
   on('autoPair',()=>{
    pickMode(false);mark();delete r.brush.pickup;r.brush.split=!!P.pair(r.pigmentsQ4)
    refresh();tab(true)
   })
   on('pickDone',()=>{
-   if(!picking?.slots.every(Boolean))return
-   const colors=picking.slots.map(s=>s.color)
+   if(!picking?.slots.some(Boolean))return
+   if(hud)return loadPicks()
+   const colors=sampledRecipe().brush.pickup
    pickMode(false)
    if(quiz){carry(colors);return}
    mark();r.brush.split=true;r.brush.pickup=colors
    refresh()
-   if(fromRail)return host.apply(clone(r),true)
+
    tab(true)
   })
 
@@ -8239,15 +8362,20 @@ function paintLab(root,host){
    for(const k of ['water','fluid','gel'])$(k).classList.toggle('sel',k===kind)
    $('wet').textContent=water?(r.surface==='wet'?'젖은 종이':'마른 종이'):(r.brush.finite?'한 붓 소진':'자동 충전')
    const sampled=r.brush.pickup,pair=sampled||P.pair(r.pigmentsQ4),dual=pair&&r.brush.split
-   $('split').textContent=sampled?'찍은 두 색':'두 색 결'
-   $('repick').innerHTML=sampled?'<span class="pl-patches">'+sampled.map(color=>'<span style="background:'+hex(color)+'"></span>').join('')+'</span>다시 찍기':'두 점 찍기'
-   $('repick').setAttribute('aria-label',sampled?sampled.map(hex).join(', ')+' 다시 찍기':'물감판에서 두 점 찍기')
+   const single=sampled&&sampled[0].every((n,i)=>n===sampled[1][i])
+   $('split').textContent=sampled?(single?'찍은 한 색':'찍은 두 색'):'두 색 결'
+   $('repick').innerHTML=sampled?'<span class="pl-patches">'+sampled.map(color=>'<span style="background:'+hex(color)+'"></span>').join('')+'</span>다시 찍기':'찍어서 쓰기'
+   $('repick').setAttribute('aria-label',sampled?sampled.map(hex).join(', ')+' 다시 찍기':'물감판에서 색 찍기')
    $('split').disabled=!pair
    press('split',dual);$('split').classList.toggle('sel',!!dual)
-   $('info').textContent=dual&&sampled?sampled.map(P.label).join(' + ')+' · 직접 찍은 두 색':dual?pair.map(i=>P.names[i]).join(' + ')+' 결로 칠해요.':!water&&r.brush.finite?'붓을 떼고 새로 그으면 다시 채워져요.':'두 색 결은 가장 많이 짠 두 안료를 나란히 묻혀요.'
+   $('info').textContent=dual&&sampled?recipeTitle(r)+(single?' · 직접 찍은 한 색':' · 직접 찍은 두 색'):dual?pair.map(i=>P.names[i]).join(' + ')+' 결로 칠해요.':!water&&r.brush.finite?'붓을 떼고 새로 그으면 다시 채워져요.':'두 색 결은 가장 많이 짠 두 안료를 나란히 묻혀요.'
    $('medium').textContent=(water?'물':kind==='gel'?'젤':'오일')+' '+m/4+'방울 · '+Math.round(P.params(r).m*100)+'%'
    $('amount').max=Math.max(64,Math.min(1024,4*P.sum(r.pigmentsQ4)),m);$('amount').value=m
    $('loadLabel').textContent='붓에 묻히기 '+r.brush.loadPct+'%';$('load').value=r.brush.loadPct
+   for(const key of ['amount','load']){
+    const input=$(key)
+    input.style?.setProperty?.('--v',100*input.value/input.max+'%')
+   }
    $('presets').innerHTML=(water?['진하게','맑게','번지게']:['튜브 그대로','부드럽게','두껍게']).map((v,i)=>tag('preset'+i,v)).join('')
    for(let i=0;i<3;i++)on('preset'+i,()=>{
     mark();const q=r.pigmentsQ4
@@ -8294,11 +8422,11 @@ function paintLab(root,host){
    on('wipe',()=>{paperPaint.rgb.set(paperPaint.raw);paperPaint.z.fill(0);paperPaint.ink.fill(0);paperPaint.light()});on('simple',()=>host.simple())
    on('save',()=>bank([r]));on('import',()=>$('file').click());on('export',()=>send(r))
    on('plain',async()=>{
-    if(host)return host.apply(clone(r),false)
+    if(host){if(host.apply(clone(r),false))say(tone(r.pigmentsQ4)+' · 색만 가져왔어요');return}
     try{await navigator.clipboard.writeText(P.css(r.pigmentsQ4));say('기본색을 복사했어요.')}catch{prompt('색상 코드',P.css(r.pigmentsQ4))}
    })
    on('apply',()=>{
-    if(host)return host.apply(clone(r),true)
+    if(host){if(host.apply(clone(r),true))say(recipeTitle(r)+' · 바로 그려요');return}
     if(soloFile()){send(r);say('작업실의 색 섞기에서 물감 파일을 불러오세요.');return}
     const v=clone(r);v.name=''
     location.href='../#paint='+encodeURIComponent(JSON.stringify(v))
@@ -8332,29 +8460,50 @@ function paintLab(root,host){
   if(next.length===shelf.length)return say('새로 담을 배합이 없어요.')
   if(await saveShelf(next))say('내 물감에 담았어요.')
  }
- function showShelf(offset=0){
-  const used=host?host.used():[],list=shelf.concat(used)
+ function showShelf(offset=0,history=false){
+  const list=history&&host?host.used():shelf
+  const filter=host?'<div class="pl-library">'+tag('saved','저장한 물감',history?'':'sel')+tag('used','그림에 쓴 물감',history?'sel':'')+'</div>':''
   offset=Math.min(offset,Math.max(0,Math.floor((list.length-1)/2)*2))
   const batch=list.slice(offset,offset+2)
   shell('shelf','<div class="pl-final"><div class="pl-top"><h1>내 물감</h1>'+group([tag('import','파일 불러오기'),tag('new','새 물감','go')])+'</div>'+
-   (!list.length?'<p>시작할 준비가 됐어요. 마음에 드는 배합을 만들고 저장해 보세요.</p>':'')+
-   '<div class="pl-cards">'+batch.map((v,j)=>{const i=offset+j;return '<div>'+tag('open'+i,'<canvas width="620" height="184" id="pl-sample'+i+'"></canvas><strong>'+(i>=shelf.length?'작품 속 · ':'')+name(v.name||recipeTitle(v))+'</strong><small>'+recipeTitle(v)+' · '+str(v.pigmentsQ4)+'</small><small>'+which(v)+' '+v.medium.amountQ4/4+'방울 · 붓 '+v.brush.loadPct+'%</small>')+group([tag('file'+i,'받기'),i<shelf.length?tag('del'+i,'삭제'):tag('keep'+i,'저장'),host?tag('use'+i,'바로 쓰기'):''])+'</div>'}).join('')+'</div>'+(list.length>2?group([tag('prev','← 이전'),'<span>'+(offset/2+1)+' / '+Math.ceil(list.length/2)+'</span>',tag('more','다음 →')]):'')+'</div>')
+   filter+(!list.length?'<p class="pl-empty">'+(history?'이 그림에 물감으로 칠하면 여기에 남아요.':'저장한 물감이 없어요. 색 섞기에서 마음에 드는 배합을 저장해 보세요.')+'</p>':'')+
+   '<div class="pl-cards">'+batch.map((v,j)=>{const i=offset+j;return '<div>'+tag('open'+i,'<canvas width="620" height="184" id="pl-sample'+i+'"></canvas><strong>'+(history?'작품 속 · ':'')+name(v.name||recipeTitle(v))+'</strong><small>'+recipeTitle(v)+' · '+str(v.pigmentsQ4)+'</small><small>'+which(v)+' '+v.medium.amountQ4/4+'방울 · 붓 '+v.brush.loadPct+'%</small>')+group([tag('file'+i,'받기'),!history?tag('del'+i,'🗑️ 삭제','pl-delete'):tag('keep'+i,'저장'),host?tag('use'+i,'바로 쓰기'):''])+'</div>'}).join('')+'</div>'+(list.length>2?group([tag('prev','← 이전'),'<span>'+(offset/2+1)+' / '+Math.ceil(list.length/2)+'</span>',tag('more','다음 →')]):'')+'</div>')
+  on('saved',()=>showShelf());on('used',()=>showShelf(0,true))
   if(list.length>2){
    $('prev').disabled=!offset;$('more').disabled=offset+2>=list.length
-   on('prev',()=>showShelf(offset-2));on('more',()=>showShelf(offset+2))
+   on('prev',()=>showShelf(offset-2,history));on('more',()=>showShelf(offset+2,history))
   }
   batch.forEach((v,j)=>{
    const i=offset+j
    const sheet=new Paint($('sample'+i),620,184,new Uint8ClampedArray(620*184*4).fill(255));sheet.rgb.fill(255)
    sheet.impact({tool:5,nib:'water',recipe:v,color:P.rgb(v.pigmentsQ4),x:552,y:86,from:{x:68,y:100},begin:true,power:.7,r:42*P.params(v).width});sheet.light()
-   on('open'+i,()=>mix(v));on('file'+i,()=>send(v));on('use'+i,()=>host.apply(clone(v),true))
-   on('del'+i,async()=>{if(confirm('이 카드를 삭제할까요? 그림에 쓴 물감은 남아요.')&&await saveShelf(shelf.filter((_,j)=>i!==j)))showShelf(offset)})
+   on('open'+i,()=>mix(v));on('file'+i,()=>send(v));on('use'+i,()=>{if(host.apply(clone(v),true))say(recipeTitle(v)+' · 바로 그려요')})
+   if(!history){
+    const title=v.name||recipeTitle(v)
+    $('del'+i).setAttribute('aria-label',title+' 삭제')
+    on('del'+i,()=>popup('이 물감을 삭제할까요?',
+     '<div class="pl-remove"><i style="background:'+P.css(v.pigmentsQ4)+'"></i><strong>'+name(title)+'</strong></div>'+
+     '<small>내 물감에서 이 배합만 지워요. 그림과 붓에 묻은 색은 그대로 남아요.</small>'+
+     group([tag('cancelDelete','취소'),tag('deletePaint','🗑️ 삭제하기','pl-delete')]),()=>{
+      const box=$('popup')
+      on('cancelDelete',()=>box.close())
+      on('deletePaint',async()=>{
+       const btn=$('deletePaint')
+       if(btn.disabled)return
+       btn.disabled=true
+       if(await saveShelf(shelf.filter(x=>x!==v))){
+        box.close();showShelf(offset);say(title+' · 내 물감에서 삭제했어요')
+       }else{btn.disabled=false;box.close()}
+      })
+     }))
+   }
    on('keep'+i,async()=>{await bank([v]);showShelf()})
   })
   on('import',()=>$('file').click());on('new',()=>mix(empty()))
  }
  root.onkeydown=e=>{
   if(e.target?.type==='text'||$('popup')?.open||hand||hold||e.altKey)return
+  if(host?.layout&&['mix','shelf'].includes(page)&&e.key==='Escape'){e.preventDefault();e.stopPropagation();host.close();return}
   if($('pickBar')&&!$('pickBar').hidden){
    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();$('pickCancel').click()}
    return
@@ -8373,8 +8522,8 @@ function paintLab(root,host){
  document.addEventListener?.('visibilitychange',invisible)
  window.addEventListener('orientationchange',release)
  window.addEventListener('blur',release)
- return {open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host&&P.valid(rec)){
-    mix(rec);fromRail=true;$('pick').onclick();$('pickDone').textContent='붓에 묻혀 그리기'
+ return {painted(){afterStroke?.()},open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host){
+    mix(rec);if(P.sum(r.pigmentsQ4))openPickup(true)
    }else if(next==='mix')mix(rec);else if(next==='shelf')showShelf();else home()},
   destroy(){stop();document.removeEventListener?.('visibilitychange',invisible);window.removeEventListener('orientationchange',release);window.removeEventListener('blur',release);root.onkeydown=null;ac?.close().catch(()=>{});root.replaceChildren()}}
 }
@@ -8423,59 +8572,68 @@ const PaintBridge=(()=>{
  function paintName(rec){
   return Pigment.pairLabels(rec)?.join(' + ')||Pigment.label(Pigment.rgb(rec.pigmentsQ4))
  }
- function previewInk(rec){
-  const pair=rec.brush.split&&(rec.brush.pickup||Pigment.pair(rec.pigmentsQ4)?.map(i=>Pigment.rgb(Pigment.one(i))))
-  return pair?'linear-gradient(120deg,rgb('+pair[0]+') 49%,rgb('+pair[1]+') 51%)':Pigment.css(rec.pigmentsQ4)
- }
  function current(){
   if(wet?.recipe)return wet.recipe
   try{const draft=JSON.parse(localStorage.getItem('impasto16-draft'));if(Pigment.valid(draft))return draft}catch{}
   return loadedPaint||null
  }
- async function tray(){
-  if(reading||lab||!doc||switching)return
-  reading=true;finish();cancel();drawer(false)
-  try{
-   await loadWet()
-   let saved=[]
-   try{saved=await read()}catch{}
-   const rec=current()
-   const recent=[],seen=new Set(rec?[JSON.stringify(rec)]:[])
-   for(const v of [loadedPaint,...saved,...used()]){
-    if(!v||!Pigment.valid(v))continue
-    const key=JSON.stringify(v)
-    if(!seen.has(key)){recent.push(v);seen.add(key)}
-    if(recent.length>=5)break
-   }
-   modal('내 물감판','<div id="wetTray">'+
-    (rec?'<button id="wetOpen" aria-label="물감판에서 두 점 찍기"><canvas id="wetThumb"></canvas></button>'+
-     '<div class="wetCaption"><span id="wetChip"></span><div><strong id="wetTitle"></strong><small id="wetMedium"></small></div></div>'+
-     '<div class="wetRow"><button id="wetPick">두 점 찍기</button><button id="wetUse" class="primary">바로 칠하기</button></div>':
-     '<div class="wetEmpty"><span aria-hidden="true">🎨</span>물감을 짜고 색을 섞어 보세요.<br>다시 열면 섞던 모습이 남아 있어요.</div>')+
-    (recent.length?'<div class="wetRecent">'+recent.map((v,i)=>'<button id="wetRecent'+i+'"><span></span><small></small></button>').join('')+'</div>':'')+
-    '<div class="wetRow"><button id="wetMix"'+(rec?'':' class="primary"')+'>색 섞기</button><button id="wetShelf">내 물감</button></div></div>')
-   function use(v){dialog.close();apply(structuredClone(v),true)}
-   if(rec){
-    $('wetTitle').textContent=paintName(rec)
-    $('wetChip').style.background=previewInk(rec)
-    $('wetMedium').textContent=({water:'수채화',gel:'유화 젤',fluid:'유화'})[rec.medium.kind]+' · '+rec.medium.amountQ4/4+'방울 · 붓 '+rec.brush.loadPct+'%'
-    const small=pigmentBoard($('wetThumb'),()=>rec,2),field=fieldFor(rec)
-    if(field)small.restore(field)
-    else if(Pigment.pair(rec.pigmentsQ4))small.layOut()
-    else small.even()
-    small.destroy()
-    on('wetOpen',()=>open('pickup',rec));on('wetPick',()=>open('pickup',rec));on('wetUse',()=>use(rec))
-   }
-   for(const [i,v] of recent.entries()){
-    const btn=$('wetRecent'+i),title=paintName(v)
-    btn.title=(v.name?v.name+' · ':'')+title
-    btn.setAttribute('aria-label',btn.title+' 바로 칠하기')
-    btn.querySelector('span').style.background=previewInk(v)
-    btn.querySelector('small').textContent=title
-    btn.onclick=()=>use(v)
-   }
-   on('wetMix',()=>open('mix',rec));on('wetShelf',()=>open('shelf'))
-  }finally{reading=false}
+ // Use a modeless dialog for paint, so the canvas keeps receiving its own
+ // pointer stream. Only the game and explicit confirmations are modal.
+ let floating=false,watch,position,drag
+ function place(){
+  if(!floating||!position||!el)return
+  const bounds=document.body.getBoundingClientRect(),box=el.getBoundingClientRect()
+  const x=Math.max(bounds.left+4,Math.min(bounds.right-box.width-4,position.x))
+  const y=Math.max(bounds.top+4,Math.min(bounds.bottom-box.height-4,position.y))
+  Object.assign(el.style,{left:x+'px',top:y+'px',bottom:'auto',right:'auto'})
+ }
+ // A deliberate mixer command chooses the paint nib. Other tools
+ // never expose the palette rail or keep an existing palette visible.
+ function choosePaintNib(){
+  if(paintNibActive())return
+  selectTool(5)
+  nibSizes[activeNib]=settings[5][0]
+  activeNib='water';settings[5][0]=nibSizes.water
+  selectTool(5)
+ }
+ function layout(page){
+  const hud=page==='mix'||page==='shelf'
+  if(el.open&&floating!==hud)el.close()
+  if(hud&&!floating)choosePaintNib()
+  floating=hud
+  el.classList.toggle('pl-hud',hud);el.classList.remove('pl-folded')
+  $('paletteRail').setAttribute('aria-expanded',String(hud))
+  if(!hud){
+   el.style.cssText=''
+   if(!el.open)el.showModal()
+   return
+  }
+  if(!el.open)el.show()
+  const grip=el.querySelector('#pl-grip'),fold=el.querySelector('#pl-fold')
+  const foldUp=()=>{
+   const state=el.classList.toggle('pl-folded')
+   fold.textContent=state?'＋':'−';fold.setAttribute('aria-label',state?'물감판 펼치기':'물감판 접기')
+   el.scrollTop=0;place()
+  }
+  fold.onclick=foldUp
+  grip.onpointerdown=e=>{
+   if(e.button!==0||drag)return
+   const b=el.getBoundingClientRect()
+   drag={id:e.pointerId,x:e.clientX-b.left,y:e.clientY-b.top}
+   grip.setPointerCapture(e.pointerId)
+  }
+  grip.onpointermove=e=>{
+   if(e.pointerId!==drag?.id)return
+   position={x:e.clientX-drag.x,y:e.clientY-drag.y};place()
+  }
+  grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=e=>{if(e.pointerId===drag?.id)drag=null}
+  grip.ondblclick=()=>{position=null;el.style.cssText=''}
+  place()
+ }
+ function tray(){
+  if(!paintNibActive())return
+  if(floating&&lab)return close()
+  return open('pickup')
  }
 
  async function read(){
@@ -8484,6 +8642,8 @@ const PaintBridge=(()=>{
   return v||[]
  }
  function close(){
+  watch?.disconnect();watch=null;window.removeEventListener('resize',place)
+  floating=false;drag=null;$('paletteRail').setAttribute('aria-expanded','false')
   lab?.destroy();lab=null
   if(el?.open)el.close()
   el?.remove();el=null
@@ -8498,14 +8658,11 @@ const PaintBridge=(()=>{
  }
  function apply(r,full){
   if(!Pigment.valid(r))return
-  close()
-  if(!canMark())return
+  if(down||switching||!canMark())return false
+  if(!floating)close()
   original(false);drawer(false)
   if(full){
-   selectTool(5)
-   nibSizes[activeNib]=settings[5][0]
-   activeNib='water';settings[5][0]=nibSizes.water
-   selectTool(5)
+   choosePaintNib()
   }else if(tool===4||magic==='rainbow'||magic==='starshower')selectTool(5)
   setColor(Pigment.css(r.pigmentsQ4))
   if(full){
@@ -8513,10 +8670,12 @@ const PaintBridge=(()=>{
    $('tool5').querySelector('span').textContent=penName()+' ⌄'
   }
   updateSize();syncInk();save()
-  note(full?paintName(r)+' · '+penName()+' · 붓 '+r.brush.loadPct+'%':Pigment.label(Pigment.rgb(r.pigmentsQ4))+' 색으로 그려요')
+  if(!floating)note(full?paintName(r)+' · '+penName()+' · 붓 '+r.brush.loadPct+'%':Pigment.label(Pigment.rgb(r.pigmentsQ4))+' 색으로 그려요')
+  return true
  }
  async function open(tab,rec){
-  if(reading||lab||!doc)return
+  if(reading||!doc||switching||down)return
+  if(lab)close()
   if(dialog.open)dialog.close()
   drawer(false);finish();reading=true
   await loadWet()
@@ -8524,14 +8683,16 @@ const PaintBridge=(()=>{
   try{items=await read()}catch{ok=false;items=[]}finally{reading=false}
   el=document.createElement('dialog');el.id='paintLab';el.setAttribute('aria-label','Impasto 물감실')
   document.body.append(el);el.oncancel=e=>{e.preventDefault();close()}
-  lab=paintLab(el,{apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
+  if(typeof ResizeObserver!=='undefined'){watch=new ResizeObserver(place);watch.observe(el)}
+  window.addEventListener('resize',place)
+  lab=paintLab(el,{layout,align(){if(floating){position=null;el.style.cssText=''}},apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
    sound:()=>fx.enabled?fx.level/100:0,
    simple(){close();mixer()},
    async write(list){
     if(!ok)throw Error()
     await Journal.preferences(s=>s.put(list,'paint-shelf-v1'));items=list
    }})
-  lab.open(tab,rec||undefined);el.showModal()
+  lab.open(tab,rec||(tab==='pickup'?current():undefined))
  }
  function receive(){
   if(!location.hash.startsWith('#paint='))return
@@ -8542,6 +8703,10 @@ const PaintBridge=(()=>{
    history.replaceState(null,'',location.pathname+location.search)
    open('mix',rec)
   }catch{note('이 배합은 불러올 수 없어요.')}
+ }
+ paletteEvents={
+  hide(){if(floating)close()},
+  painted(){if(floating)lab?.painted()}
  }
  return {open,read,receive,tray}
 })()

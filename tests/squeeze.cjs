@@ -27,8 +27,17 @@ function fixture(width,ratio,low=false){
  advance(250);const final=bounds()
  assert(early.span<mid.span&&mid.span<final.span)
  assert(final.span>.4&&final.hot>1000&&final.lit>50)
- const cap=low?960:1920
- assert(cv.width>=Math.min(cap,width*ratio)&&cv.width<=cap)
+ const highWidth=cv.width
+ assert.equal(highWidth,16*Math.ceil(Math.min(2560,Math.max(1280,width*ratio,width*2.5))/16))
+ const field=sim.snapshot()
+ sim.quality(2)
+ assert.equal(cv.width,16*Math.ceil(Math.min(1600,Math.max(768,width*ratio,width*1.5))/16))
+ assert(cv.width<=highWidth)
+ assert.equal(cv.width*9,cv.height*16)
+ assert.deepEqual(sim.snapshot(),field)
+ sim.quality(1)
+ assert.equal(cv.width,highWidth)
+ assert.deepEqual(sim.snapshot(),field)
  assert.equal(cv.width*9,cv.height*16)
  console.log('PASS',width,'CSS px at DPR',ratio,'→',cv.width+'×'+cv.height,low?'low-memory':'standard','progressive paint and highlights')
  const before=sim.snapshot(),saved=sim.snapshot(true)
@@ -50,5 +59,5 @@ function fixture(width,ratio,low=false){
  sim.even();assert.equal(P.css(r.pigmentsQ4),base)
  drop(1);sim.destroy();assert(ro.ended);assert.equal(frames.size,0)
 }
-fixture(656,2);fixture(350,3);fixture(730,3);fixture(350,3,true)
+fixture(656,2);fixture(350,3);fixture(730,3);fixture(350,3,true);fixture(1250,3)
 console.log('PASS preview cancellation, drag mass, compact undo, rapid taps, resize, stirring and close cleanup')

@@ -62,7 +62,13 @@ function range(id,text,value,min,max,unit,update){
  input.oninput=()=>{render();update(+input.value)};render();return el
 }
 let panelTab='settings',lastInk='#ff705d',sampled='#eacdbb',sizeTimer,sizeDrag=null
+let paletteEvents=null
+function paintNibActive(){return tool===5&&activeNib==='water'&&!magic}
 function syncInk(){
+ const enabled=paintNibActive()
+ $('paletteRail').hidden=!enabled
+ if(!enabled)paletteEvents?.hide()
+
  let value=color||sampled
  document.documentElement.style.setProperty('--ink',value)
  const sides=Pigment.pairLabels(loadedPaint)
@@ -75,8 +81,8 @@ function syncInk(){
  $('inkButton').title=title+' · 색 고르기'
  $('tune').title=title+' · 색상과 도구 설정'
  $('tune').setAttribute('aria-label',$('tune').title)
- const picked=sides&&(loadedPaint.brush.pickup||Pigment.pair(loadedPaint.pigmentsQ4).map(i=>Pigment.rgb(Pigment.one(i))))
- const face=picked?'linear-gradient(120deg,rgb('+picked[0]+') 49%,rgb('+picked[1]+') 51%)':value
+ const picked=sides?.length===2&&(loadedPaint.brush.pickup||Pigment.pair(loadedPaint.pigmentsQ4).map(i=>Pigment.rgb(Pigment.one(i))))
+ const face=sides?.length===1?'rgb('+loadedPaint.brush.pickup[0]+')':picked?'linear-gradient(120deg,rgb('+picked[0]+') 49%,rgb('+picked[1]+') 51%)':value
  document.documentElement.style.setProperty('--ink-face',face)
  document.body.classList.toggle('from-photo',!color)
 }
@@ -564,6 +570,7 @@ stage.onpointerdown=e=>{
  // A touch arriving while a pen is down is usually the heel of a hand.
  // Do not enter pinch mode or cancel the in-progress pen stroke.
  if(PenInput.ignore(e)||SmartBucket.active)return
+ if(document.activeElement?.closest?.('#paintLab.pl-hud'))document.activeElement.blur()
  if(down?.pencil&&e.pointerType==='touch')return
  if(e.pointerType==='pen'&&pointers.size&&!down?.pencil)cancel()
  $('sizeHint').hidden=true;finish()
@@ -713,6 +720,7 @@ stage.onpointerup=e=>{
  if(!down.list.length&&tool===5){RecentPaint.stop();down=null;return}
  if(!down.list.length){let p=point(down.start,-.76+(Math.random()-.5)*.54,force());down.list.push(p);strike(p)}
  paintedSamples+=down.list.length;RecentPaint.commit(down.list);historyList.push(down.list);future=[];down=null;controls();save();drawer(false)
+ if(paintNibActive())paletteEvents?.painted()
 }
 stage.onpointercancel=e=>{if(pointers.has(e.pointerId))cancel()}
 stage.onlostpointercapture=e=>{if(pointers.has(e.pointerId))cancel()}
@@ -725,7 +733,7 @@ for(let event of ['contextmenu','dragstart','selectstart','gesturestart','gestur
 }
 document.addEventListener('touchmove',e=>{if(!e.target.closest('dialog,aside')||e.touches.length>1)e.preventDefault()},{passive:false})
 document.addEventListener('keydown',e=>{
- if(document.getElementById("paintLab")?.open||SmartBucket.active||dialog.open||document.body.classList.contains('busy')||switching||e.isComposing||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return
+ if(document.getElementById("paintLab")?.matches?.(":modal")||e.target?.closest?.("#paintLab")||SmartBucket.active||dialog.open||document.body.classList.contains('busy')||switching||e.isComposing||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'&&!down&&!sizeDrag){e.preventDefault();saveWork();return}
  if(e.key==='Escape'){setPicking(false);original(false);drawer(false)}

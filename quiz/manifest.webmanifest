@@ -6,8 +6,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f7f8fc",
-  "theme_color": "#f7f8fc",
+  "background_color": "#1a1a1d",
+  "theme_color": "#1a1a1d",
   "description": "나의 튜브 팔레트와 오늘의 색",
   "icons": [
     {

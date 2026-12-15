@@ -4,7 +4,7 @@ const paintShine=Float32Array.from({length:4097},(_,i)=>.84*(i/4096)**180+.115*(
 const paintFill=Float32Array.from({length:4097},(_,i)=>.32*(i/4096)**100)
 // Motion and pigment mass live on a fixed lattice. Lighting is evaluated separately
 // at display resolution. Neither the view's dimensions nor the animation affect scoring.
-function pigmentBoard(view,config,quality=0){
+function pigmentBoard(view,config,quality=1){
  const low=typeof navigator!=='undefined'&&(navigator.deviceMemory<=2||navigator.hardwareConcurrency<=2)
  const W=low?224:352,H=W*9/16,N=W*H
  const ctx=view.getContext('2d'),z=new Float32Array(N),sx=z.slice(),sy=z.slice(),vx=z.slice(),vy=z.slice()
@@ -17,8 +17,12 @@ function pigmentBoard(view,config,quality=0){
  const rect=()=>view.getBoundingClientRect?.()
  function fit(moving){
   const w=rect()?.width||(view.id==='pl-art'?710:460),dpr=typeof devicePixelRatio==='number'?devicePixelRatio:1
-  const target=quality===2?clamp(Math.ceil(w),480,800):quality===1?clamp(Math.ceil(w*Math.max(2,dpr)),1088,2304):clamp(Math.ceil(w*Math.max(1.5,dpr)),low?544:768,low?960:1920)
-  const width=16*Math.ceil((moving?Math.min(target,quality===2?432:slow>=2||low?512:quality===1?1024:800):target)/16)
+  // Keep pigment mass and hit testing independent of display density.
+  // Normal mode keeps a full-resolution surface on low-power devices too.
+  const high=quality===1
+  const target=high?clamp(Math.ceil(w*Math.max(2.5,dpr)),1280,2560):clamp(Math.ceil(w*Math.max(1.5,dpr)),768,1600)
+  const live=high?(slow>=2||low?768:1280):(slow>=2||low?512:800)
+  const width=16*Math.ceil((moving?Math.min(target,live):target)/16)
   if(!image||width!==view.width){
    view.width=width;view.height=width*9/16
    image=ctx.createImageData(view.width,view.height)

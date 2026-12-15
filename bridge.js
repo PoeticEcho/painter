@@ -41,59 +41,68 @@ const PaintBridge=(()=>{
  function paintName(rec){
   return Pigment.pairLabels(rec)?.join(' + ')||Pigment.label(Pigment.rgb(rec.pigmentsQ4))
  }
- function previewInk(rec){
-  const pair=rec.brush.split&&(rec.brush.pickup||Pigment.pair(rec.pigmentsQ4)?.map(i=>Pigment.rgb(Pigment.one(i))))
-  return pair?'linear-gradient(120deg,rgb('+pair[0]+') 49%,rgb('+pair[1]+') 51%)':Pigment.css(rec.pigmentsQ4)
- }
  function current(){
   if(wet?.recipe)return wet.recipe
   try{const draft=JSON.parse(localStorage.getItem('impasto16-draft'));if(Pigment.valid(draft))return draft}catch{}
   return loadedPaint||null
  }
- async function tray(){
-  if(reading||lab||!doc||switching)return
-  reading=true;finish();cancel();drawer(false)
-  try{
-   await loadWet()
-   let saved=[]
-   try{saved=await read()}catch{}
-   const rec=current()
-   const recent=[],seen=new Set(rec?[JSON.stringify(rec)]:[])
-   for(const v of [loadedPaint,...saved,...used()]){
-    if(!v||!Pigment.valid(v))continue
-    const key=JSON.stringify(v)
-    if(!seen.has(key)){recent.push(v);seen.add(key)}
-    if(recent.length>=5)break
-   }
-   modal('내 물감판','<div id="wetTray">'+
-    (rec?'<button id="wetOpen" aria-label="물감판에서 두 점 찍기"><canvas id="wetThumb"></canvas></button>'+
-     '<div class="wetCaption"><span id="wetChip"></span><div><strong id="wetTitle"></strong><small id="wetMedium"></small></div></div>'+
-     '<div class="wetRow"><button id="wetPick">두 점 찍기</button><button id="wetUse" class="primary">바로 칠하기</button></div>':
-     '<div class="wetEmpty"><span aria-hidden="true">🎨</span>물감을 짜고 색을 섞어 보세요.<br>다시 열면 섞던 모습이 남아 있어요.</div>')+
-    (recent.length?'<div class="wetRecent">'+recent.map((v,i)=>'<button id="wetRecent'+i+'"><span></span><small></small></button>').join('')+'</div>':'')+
-    '<div class="wetRow"><button id="wetMix"'+(rec?'':' class="primary"')+'>색 섞기</button><button id="wetShelf">내 물감</button></div></div>')
-   function use(v){dialog.close();apply(structuredClone(v),true)}
-   if(rec){
-    $('wetTitle').textContent=paintName(rec)
-    $('wetChip').style.background=previewInk(rec)
-    $('wetMedium').textContent=({water:'수채화',gel:'유화 젤',fluid:'유화'})[rec.medium.kind]+' · '+rec.medium.amountQ4/4+'방울 · 붓 '+rec.brush.loadPct+'%'
-    const small=pigmentBoard($('wetThumb'),()=>rec,2),field=fieldFor(rec)
-    if(field)small.restore(field)
-    else if(Pigment.pair(rec.pigmentsQ4))small.layOut()
-    else small.even()
-    small.destroy()
-    on('wetOpen',()=>open('pickup',rec));on('wetPick',()=>open('pickup',rec));on('wetUse',()=>use(rec))
-   }
-   for(const [i,v] of recent.entries()){
-    const btn=$('wetRecent'+i),title=paintName(v)
-    btn.title=(v.name?v.name+' · ':'')+title
-    btn.setAttribute('aria-label',btn.title+' 바로 칠하기')
-    btn.querySelector('span').style.background=previewInk(v)
-    btn.querySelector('small').textContent=title
-    btn.onclick=()=>use(v)
-   }
-   on('wetMix',()=>open('mix',rec));on('wetShelf',()=>open('shelf'))
-  }finally{reading=false}
+ // Use a modeless dialog for paint, so the canvas keeps receiving its own
+ // pointer stream. Only the game and explicit confirmations are modal.
+ let floating=false,watch,position,drag
+ function place(){
+  if(!floating||!position||!el)return
+  const bounds=document.body.getBoundingClientRect(),box=el.getBoundingClientRect()
+  const x=Math.max(bounds.left+4,Math.min(bounds.right-box.width-4,position.x))
+  const y=Math.max(bounds.top+4,Math.min(bounds.bottom-box.height-4,position.y))
+  Object.assign(el.style,{left:x+'px',top:y+'px',bottom:'auto',right:'auto'})
+ }
+ // A deliberate mixer command chooses the paint nib. Other tools
+ // never expose the palette rail or keep an existing palette visible.
+ function choosePaintNib(){
+  if(paintNibActive())return
+  selectTool(5)
+  nibSizes[activeNib]=settings[5][0]
+  activeNib='water';settings[5][0]=nibSizes.water
+  selectTool(5)
+ }
+ function layout(page){
+  const hud=page==='mix'||page==='shelf'
+  if(el.open&&floating!==hud)el.close()
+  if(hud&&!floating)choosePaintNib()
+  floating=hud
+  el.classList.toggle('pl-hud',hud);el.classList.remove('pl-folded')
+  $('paletteRail').setAttribute('aria-expanded',String(hud))
+  if(!hud){
+   el.style.cssText=''
+   if(!el.open)el.showModal()
+   return
+  }
+  if(!el.open)el.show()
+  const grip=el.querySelector('#pl-grip'),fold=el.querySelector('#pl-fold')
+  const foldUp=()=>{
+   const state=el.classList.toggle('pl-folded')
+   fold.textContent=state?'＋':'−';fold.setAttribute('aria-label',state?'물감판 펼치기':'물감판 접기')
+   el.scrollTop=0;place()
+  }
+  fold.onclick=foldUp
+  grip.onpointerdown=e=>{
+   if(e.button!==0||drag)return
+   const b=el.getBoundingClientRect()
+   drag={id:e.pointerId,x:e.clientX-b.left,y:e.clientY-b.top}
+   grip.setPointerCapture(e.pointerId)
+  }
+  grip.onpointermove=e=>{
+   if(e.pointerId!==drag?.id)return
+   position={x:e.clientX-drag.x,y:e.clientY-drag.y};place()
+  }
+  grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=e=>{if(e.pointerId===drag?.id)drag=null}
+  grip.ondblclick=()=>{position=null;el.style.cssText=''}
+  place()
+ }
+ function tray(){
+  if(!paintNibActive())return
+  if(floating&&lab)return close()
+  return open('pickup')
  }
 
  async function read(){
@@ -102,6 +111,8 @@ const PaintBridge=(()=>{
   return v||[]
  }
  function close(){
+  watch?.disconnect();watch=null;window.removeEventListener('resize',place)
+  floating=false;drag=null;$('paletteRail').setAttribute('aria-expanded','false')
   lab?.destroy();lab=null
   if(el?.open)el.close()
   el?.remove();el=null
@@ -116,14 +127,11 @@ const PaintBridge=(()=>{
  }
  function apply(r,full){
   if(!Pigment.valid(r))return
-  close()
-  if(!canMark())return
+  if(down||switching||!canMark())return false
+  if(!floating)close()
   original(false);drawer(false)
   if(full){
-   selectTool(5)
-   nibSizes[activeNib]=settings[5][0]
-   activeNib='water';settings[5][0]=nibSizes.water
-   selectTool(5)
+   choosePaintNib()
   }else if(tool===4||magic==='rainbow'||magic==='starshower')selectTool(5)
   setColor(Pigment.css(r.pigmentsQ4))
   if(full){
@@ -131,10 +139,12 @@ const PaintBridge=(()=>{
    $('tool5').querySelector('span').textContent=penName()+' ⌄'
   }
   updateSize();syncInk();save()
-  note(full?paintName(r)+' · '+penName()+' · 붓 '+r.brush.loadPct+'%':Pigment.label(Pigment.rgb(r.pigmentsQ4))+' 색으로 그려요')
+  if(!floating)note(full?paintName(r)+' · '+penName()+' · 붓 '+r.brush.loadPct+'%':Pigment.label(Pigment.rgb(r.pigmentsQ4))+' 색으로 그려요')
+  return true
  }
  async function open(tab,rec){
-  if(reading||lab||!doc)return
+  if(reading||!doc||switching||down)return
+  if(lab)close()
   if(dialog.open)dialog.close()
   drawer(false);finish();reading=true
   await loadWet()
@@ -142,14 +152,16 @@ const PaintBridge=(()=>{
   try{items=await read()}catch{ok=false;items=[]}finally{reading=false}
   el=document.createElement('dialog');el.id='paintLab';el.setAttribute('aria-label','Impasto 물감실')
   document.body.append(el);el.oncancel=e=>{e.preventDefault();close()}
-  lab=paintLab(el,{apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
+  if(typeof ResizeObserver!=='undefined'){watch=new ResizeObserver(place);watch.observe(el)}
+  window.addEventListener('resize',place)
+  lab=paintLab(el,{layout,align(){if(floating){position=null;el.style.cssText=''}},apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
    sound:()=>fx.enabled?fx.level/100:0,
    simple(){close();mixer()},
    async write(list){
     if(!ok)throw Error()
     await Journal.preferences(s=>s.put(list,'paint-shelf-v1'));items=list
    }})
-  lab.open(tab,rec||undefined);el.showModal()
+  lab.open(tab,rec||(tab==='pickup'?current():undefined))
  }
  function receive(){
   if(!location.hash.startsWith('#paint='))return
@@ -160,6 +172,10 @@ const PaintBridge=(()=>{
    history.replaceState(null,'',location.pathname+location.search)
    open('mix',rec)
   }catch{note('이 배합은 불러올 수 없어요.')}
+ }
+ paletteEvents={
+  hide(){if(floating)close()},
+  painted(){if(floating)lab?.painted()}
  }
  return {open,read,receive,tray}
 })()

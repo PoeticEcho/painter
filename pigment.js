@@ -135,7 +135,9 @@ const Pigment=(()=>{
  }
  function pairLabels(r){
   if(!r?.brush?.split)return null
-  return r.brush.pickup?.map(label)||pair(r.pigmentsQ4)?.map(i=>names[i])||null
+  const duo=r.brush.pickup
+  if(duo&&duo[0].every((n,i)=>n===duo[1][i]))return [label(duo[0])]
+  return duo?.map(label)||pair(r.pigmentsQ4)?.map(i=>names[i])||null
  }
  return {label,pairLabels,names,one,sum,pair,rgb,css,lab,delta,points,score,levels,mission,validQ,valid,recipe,params}
 })()

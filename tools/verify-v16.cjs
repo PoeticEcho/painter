@@ -11,7 +11,7 @@ const {createCanvas,Image,Path2D,loadImage}=require('@napi-rs/canvas')
 const els={},classes=()=>({toggle(){},add(){},remove(){},contains(){return false}})
 function fake(){return {isConnected:true,classList:classes(),style:{setProperty(){}},setAttribute(){},append(){},addEventListener(){},replaceChildren(){},removeAttribute(){},querySelector(){return {style:{},setAttribute(){}}},lastChild:{style:{setProperty(){}}},getBoundingClientRect(){return {left:0,top:0,right:90}},setPointerCapture(){},clientWidth:1194,clientHeight:896}}
 const document={body:fake(),documentElement:fake(),querySelector:()=>({...fake(),getBoundingClientRect:()=>({left:920})}),querySelectorAll:()=>[],getElementById:id=>els[id]??=fake(),createElement:n=>n==='canvas'?createCanvas(1,1):fake(),addEventListener(){}}
-for(const id of ['wetThumb','skyDemo','roseDemo','guide','art','typePreview','previewLayer0','previewLayer1','previewLayer2','previewLayer3','previewLayer4','previewLayer5','areaCanvas','cutPad']){
+for(const id of ['skyDemo','roseDemo','guide','art','typePreview','previewLayer0','previewLayer1','previewLayer2','previewLayer3','previewLayer4','previewLayer5','areaCanvas','cutPad']){
  const c=els[id]=createCanvas(1,1);c.style={};c.isConnected=true;c.setPointerCapture=()=>{};c.getBoundingClientRect=()=>({left:0,top:0,width:c.width,height:c.height})
 }
 const queue=[]
@@ -57,10 +57,11 @@ function mockLab(){
    const el=m[1]==='canvas'?createCanvas(100,100):fake()
    el.style={};el.classList=classes();el.setAttribute=()=>{}
    if(m[1]!=='canvas')Object.defineProperty(el,'innerHTML',{set:parse})
+   if(m[1]==='dialog'){el.showModal=()=>el.open=true;el.close=()=>el.open=false}
    nodes['#'+m[2]]=el
   }
  }
- const container={...fake(),querySelector:id=>nodes[id],showModal(){this.open=true},close(){this.open=false},remove(){},set innerHTML(html){for(const k in nodes)delete nodes[k];parse(html)}}
+ const container={...fake(),show(){this.open=true;this.modal=false},querySelector:id=>nodes[id],showModal(){this.open=true;this.modal=true},close(){this.open=false},remove(){},set innerHTML(html){for(const k in nodes)delete nodes[k];parse(html)}}
  return labRoot=container
 }
 const make=document.createElement
@@ -131,29 +132,47 @@ async function exercise(){
  await mix();press('gel');press('preset2');press('split');press('wet')
  press('clear');press('gel');press('preset2');press('wet')
  for(const i of [0,3,2])press('t'+i)
- press('pick')
+ press('quick')
  const palette=t('pool')
  palette.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100})
  for(const [clientX,clientY] of [[29,65],[70,60]]){
   const pen={button:0,clientX,clientY,pointerId:2,pointerType:'pen'}
   palette.onpointerdown(pen);palette.onpointerup(pen)
  }
- press('pickDone');await press('save');press('apply')
+ assert(getLab().open&&!getLab().modal)
+ assert(loadedPaint.brush.pickup)
+ press('mix');press('mediaTab');await press('save');press('apply')
+ assert(getLab().open&&!getLab().modal);press('close')
  const picked=loadedPaint.brush.pickup
  assert.equal($('inkName').textContent,picked.map(Pigment.label).join(' · '))
  await click('paletteRail')
- assert.equal($('wetTitle').textContent,picked.map(Pigment.label).join(' + '))
- await click('wetPick')
+ assert(getLab().open&&!getLab().modal)
+ assert(t('pickBar').hidden===false)
  const reopened=t('pool')
  reopened.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100})
  for(const [clientX,clientY] of [[70,60],[29,65]]){
   const pen={button:0,clientX,clientY,pointerId:2,pointerType:'pen'}
   reopened.onpointerdown(pen);reopened.onpointerup(pen)
  }
- press('pickDone')
  assert.deepEqual(loadedPaint.brush.pickup,picked.slice().reverse())
  assert.equal(loadedPaint.medium.kind,'gel')
- await click('paletteRail');click('wetRecent0')
+ assert(getLab().open&&!getLab().modal)
+
+ const single={button:0,clientX:70,clientY:60,pointerId:3,pointerType:'pen'}
+ reopened.onpointerdown(single);reopened.onpointerup(single)
+ assert.deepEqual(loadedPaint.brush.pickup,[picked[1],picked[1]])
+ assert.equal($('inkName').textContent,Pigment.label(picked[1]))
+ drag(410,432,690,441)
+ assert.deepEqual(historyList.at(-1)[0].recipe.brush.pickup,[picked[1],picked[1]])
+ click('undo');equal(paint.rgb,wet)
+ const fresh={...single,clientX:29,clientY:65}
+ reopened.onpointerdown(fresh);reopened.onpointerup(fresh)
+ assert.deepEqual(loadedPaint.brush.pickup,[picked[0],picked[0]])
+ assert(t('flip').disabled)
+ reopened.onpointerdown(single);reopened.onpointerup(single)
+ assert.deepEqual(loadedPaint.brush.pickup,picked)
+ console.log('PASS immediate first sample, painted stroke resets first slot and consecutive second sample blends')
+ press('recent0')
  assert.deepEqual(loadedPaint.brush.pickup,picked)
  console.log('PASS restored palette field, swapped local colours, direct return and saved paint reuse')
  assert.deepEqual(picked[1],Pigment.rgb(Pigment.one(3)))
@@ -188,7 +207,17 @@ async function exercise(){
  const unpacked=await StudioFiles.inspect(saved);assert.equal(unpacked.paints.length,1)
  assert.equal(await StudioFiles.tag(saved),'IMPBOX2\n')
  console.log('PASS studio palette, autosave, malformed material rejection and IMPBOX2 recovery')
- await PaintBridge.open('home');press('five')
+ press('shelf')
+ assert(!getLab().modal)
+ press('del0');press('cancelDelete')
+ assert.equal((await PaintBridge.read()).length,1)
+ press('del0');await press('deletePaint')
+ assert.equal((await PaintBridge.read()).length,0)
+ equal(paint.rgb,oil);assert.deepEqual(loadedPaint.brush.pickup,picked)
+ press('used');assert(t('use0'));press('quick');assert(!t('recent0'));press('close')
+ await PaintBridge.open('shelf');assert(!t('del0'));press('close')
+ console.log('PASS modeless painting, single pickup, delete cancellation, durable deletion, history and active brush intact')
+ await PaintBridge.open('home');assert(getLab().modal);press('five')
  for(let i=0;i<5;i++){
   const g=JSON.parse(localStorage.getItem('impasto16-game'))
   const q=g.targets[g.i]
@@ -203,6 +232,12 @@ async function exercise(){
  press('double');press('undo');press('redo');press('close')
  equal(paint.rgb,oil)
  console.log('PASS five puzzles, 100% via tube presses, best recovery, shelf, isolated undo')
+ activeNib='water';selectTool(5);await click('paletteRail');assert(getLab().open)
+ for(const nib of ['marker','pencil','felt','highlight']){
+  activeNib=nib;selectTool(5);assert($('paletteRail').hidden&&!getLab().open)
+ }
+ activeNib='water';selectTool(5);assert(!$('paletteRail').hidden)
+ console.log('PASS switching away closes palette, hidden for dry nibs and visible for water')
 }
 
 env.example=name=>fs.readFileSync(path.join(base,'examples',name+'.impasto'))

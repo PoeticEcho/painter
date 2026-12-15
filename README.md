@@ -1,24 +1,29 @@
-# Impasto · 물감 작업실 v16.5 · 무료 웹 베타
+# Impasto · 물감 작업실 v16.7 · 무료 웹 베타
 
 🎨 **바로 열기: <https://kidpainter.vercel.app>** (복구 경로 <https://kidpainter.vercel.app/start/> · 색 맞추기 퀴즈 <https://kidpainter.vercel.app/quiz/>)
 
 iPad의 손가락과 펜으로 그림을 그리는 정적 웹앱입니다. 사진의 색을 격자에서 꺼내 두꺼운 물감을 찍거나, 빈 바탕에 다섯 가지 도구로 선을 그릴 수 있습니다. 사진과 그림은 같은 브라우저의 IndexedDB에 보관합니다.
 
-## v16.5 내 물감판과 색 이름
+## v16.7 찍어서 쓰는 물감판
 
-1. **도구함 → 그리기 → 색 섞기**에서 튜브를 누르거나 물감판으로 쭉 끌어 보세요. 수채화·유화·유화 젤 중 하나를 고르고 매질과 붓에 묻힐 양을 정합니다. **물감째 쓰기**로 지금 그림에 돌아옵니다. **색만 쓰기**는 배합의 단색만 가져옵니다.
-2. **오른쪽 🎨 물감판**을 열면 마지막 표면과 매질이 보입니다. **바로 칠하기**로 이어 그리거나 **두 점 찍기**에서 물감이 있는 두 곳을 찍고 **붓에 묻혀 그리기**를 누르세요. 한쪽 색을 바꾸려면 번호를 먼저 누르세요. 막대를 왼쪽으로 설정했다면 🎨도 왼쪽에 있습니다.
-3. **도구함 → 그림 놀이 → 색깔 퀴즈**에서 만든 색도 **그림에 쓰기 → 물감째 쓰기**로 가져올 수 있습니다. 독립 HTML을 따로 열었을 때는 물감 파일을 받아 작업실의 **내 물감 → 파일 불러오기**에서 여세요.
-4. 새 종이를 선택한 뒤 현재 그림을 남기지 않으려면 **🗑️ 버리고 계속**과 **🗑️ 네, 버릴게요**를 같은 위치에서 차례로 누릅니다. 둘째 버튼을 누르면 보관하지 않은 변경은 되돌릴 수 없습니다. **보관하고 계속**을 누르면 내 그림에 남습니다.
+[작업실 HTML](releases/Impasto-v16.7-Offline.html) · [독립 색깔 퀴즈](releases/Impasto-Quiz-v16.7-Offline.html) · [사용법과 시험 결과](Impasto-v16.7-Palette.md)
 
-[화면 예시와 확인 사항](Impasto-v16.5-Palette.md) · [작업실](releases/Impasto-v16.5-Offline.html) · [독립 퀴즈](releases/Impasto-Quiz-v16.5-Offline.html)
+- 물감붓을 고르고 🎨를 열거나 **도구함 → 색 섞기**를 누르세요. 튜브를 물감판으로 끌고 원하는 자리에 짜세요.
+- **찍어서 쓰기**에서 한 번 찍고 바로 그려 보세요. 그리기 전에 두 곳을 찍으면 두 색이 함께 묻어요. 그림에 한 획을 마치면 다음 선택은 다시 첫 색부터 시작해요.
+- 물감판 위의 **이전**으로 방금 짠 물감이나 비우기를 취소할 수 있어요. **설정**에서 고해상도와 일반 중 고르고 물감 움직임을 켜거나 끌 수 있어요.
+- **색 섞기 → 매질 · 저장**에서 수채화, 유화, 유화 젤과 물감의 양을 정하고 이름을 붙여 저장할 수 있습니다. 작은 창의 손잡이를 끌어 옮기고 **−**로 접거나 **＋**로 펼칠 수 있습니다.
+- **내 물감 → 저장한 물감 → 🗑️ 삭제**에서 지울 색을 확인하세요. **그림에 쓴 물감**은 작품의 기록에서 다시 불러옵니다.
+- **도구함 → 그림 놀이 → 색깔 퀴즈**에서 **그림에 쓰기 → 물감째 쓰기**를 누르세요. 따로 실행한 독립 HTML에서는 물감 파일을 받아 작업실의 **내 물감 → 파일 불러오기**에서 열 수 있습니다.
+- 새 종이를 선택한 뒤 보관하지 않을 때는 **🗑️ 버리고 계속**과 **🗑️ 네, 버릴게요**를 같은 위치에서 차례로 누릅니다. 둘째 버튼을 누른 뒤에는 미보관 작업을 되돌릴 수 없습니다.
+
+[이전 버전의 색 이름과 색상표 출처](Impasto-v16.5-Palette.md)
 
 ## v16.4 매끄러운 획과 펜슬 반응
 
 물감붓·마커·연필과 레인보우펜의 획을 다듬었습니다. 두 색을 묻힌 붓은 브라우저가 제공하는 기울기와 축 회전 입력에 반응합니다. **도구함 → 펜 필압**에서 입력값을 확인하세요.
 
 - [사용법과 검증 범위](Impasto-v16.4-Strokes.md) · [전후 비교](qa/Impasto-v16.4-Strokes.png) · [모의 펜 입력 세 획](qa/painting164.png)
-- 최신 독립 HTML 파일은 `releases/`에 v16.5 기준으로 제공됩니다(배포용 `.zip` 산출물은 저장소 정책상 Git에서 제외).
+- 최신 독립 HTML 파일은 `releases/`에 v16.7 기준으로 제공됩니다(배포용 `.zip` 산출물은 저장소 정책상 Git에서 제외).
 
 ## v16.3 두 점 찍기
 
@@ -59,16 +64,16 @@ iPad의 손가락과 펜으로 그림을 그리는 정적 웹앱입니다. 사�
 Node.js 22 이상을 권장합니다. 실행 앱은 설치 패키지를 필요로 하지 않습니다. 자동 검사와 예제 생성에만 @napi-rs/canvas가 필요합니다. quiz 폴더와 room15 묶음은 자동 생성하므로 원본 모듈을 수정합니다. 이전 배포 경로를 유지하기 위해 room15 파일 이름을 계속 사용합니다.
 
 ```sh
-node tools/quiz.cjs ../Impasto-Quiz-v16.5-Offline.html ../quiz-site
+node tools/quiz.cjs ../Impasto-Quiz-v16.7-Offline.html ../quiz-site
 node tools/refresh-sw.cjs
 node tools/refresh-sw.cjs --check
-node tools/standalone.cjs ../Impasto-v16.5-Offline.html
+node tools/standalone.cjs ../Impasto-v16.7-Offline.html
 node tests/pigments.cjs
 node tests/squeeze.cjs
 node tests/quiz.cjs
-node tests/quiz.cjs ../Impasto-Quiz-v16.5-Offline.html
+node tests/quiz.cjs ../Impasto-Quiz-v16.7-Offline.html
 node tools/verify-v16.cjs
-node tools/verify-v16.cjs ../Impasto-v16.5-Offline.html
+node tools/verify-v16.cjs ../Impasto-v16.7-Offline.html
 ```
 
 작업실과 독립판은 pigment.js, fluid.js, paint.js, lab.js, lab.css를 공유합니다. bridge.js는 작업실에서만 작품과 물감을 연결합니다. 배포 전 두 빌드를 모두 갱신하세요. tools/leaf.cjs는 정원의 아침 예제를 다시 만듭니다.
@@ -185,9 +190,9 @@ node tools/verify-v16.cjs ../Impasto-v16.5-Offline.html
 
 ## 단일 파일과 배포 준비
 
-배포 사이트와 별도로 `Impasto-v16.5-Offline.html`은 파일을 내려받아 로컬 HTML 실행이 가능한 브라우저에서 엽니다. 파일 미리보기 앱은 스크립트가 실행되지 않을 수 있습니다. 웹사이트 저장소와 분리되며 로컬 파일 자동 저장은 브라우저에 따라 다릅니다. 직접 .impasto 파일로 저장하세요. 이 파일에는 앱과 기본 자료만 들어 있습니다.
+배포 사이트와 별도로 `Impasto-v16.7-Offline.html`은 파일을 내려받아 로컬 HTML 실행이 가능한 브라우저에서 엽니다. 파일 미리보기 앱은 스크립트가 실행되지 않을 수 있습니다. 웹사이트 저장소와 분리되며 로컬 파일 자동 저장은 브라우저에 따라 다릅니다. 직접 .impasto 파일로 저장하세요. 이 파일에는 앱과 기본 자료만 들어 있습니다.
 
-원본 JS와 CSS 수정 후 `node tools/refresh-sw.cjs`로 두 묶음과 시작 경로, 앱 캐시 목록을 다시 만들고 `node tools/refresh-sw.cjs --check`로 확인하세요. `room15.js`, `room15.css`, `start/index.html`은 자동 생성됩니다. 단일 HTML은 `node tools/standalone.cjs ../Impasto-v16.5-Offline.html`로 만듭니다.
+원본 JS와 CSS 수정 후 `node tools/refresh-sw.cjs`로 두 묶음과 시작 경로, 앱 캐시 목록을 다시 만들고 `node tools/refresh-sw.cjs --check`로 확인하세요. `room15.js`, `room15.css`, `start/index.html`은 자동 생성됩니다. 단일 HTML은 `node tools/standalone.cjs ../Impasto-v16.7-Offline.html`로 만듭니다.
 
 ## v13에서 오리고 옮기기
 
@@ -544,7 +549,7 @@ Node.js 환경에서 `node tests/fill.cjs`를 실행해 얇은 선, 대각선, �
 
 ### v14.1 추가 검사
 
-`node tools/verify-mini.cjs`와 `node tools/verify-mini.cjs ../Impasto-v16.5-Offline.html`로 웹 묶음과 단일 파일에서 이어 그리기, 다른 메뉴, 취소, 보관 실패, 재설정, 재시작을 점검합니다.
+`node tools/verify-mini.cjs`와 `node tools/verify-mini.cjs ../Impasto-v16.7-Offline.html`로 웹 묶음과 단일 파일에서 이어 그리기, 다른 메뉴, 취소, 보관 실패, 재설정, 재시작을 점검합니다.
 
 
 ### v14.2 전환 검사
@@ -558,8 +563,8 @@ Node.js 환경에서 `node tests/fill.cjs`를 실행해 얇은 선, 대각선, �
 
 ### v15 저장과 조작 검사
 
-`node tools/verify-v15.cjs`로 웹 묶음을, `node tools/verify-v15.cjs ../Impasto-v16.5-Offline.html`로 단일 파일을 검사합니다. Node.js와 @napi-rs/canvas가 필요합니다. `node tests/storage.cjs`는 중단된 저장, 동시 편집과 복구를 확인합니다. `node tools/bench-stroke.cjs`는 모의 입력과 소프트웨어 캔버스로 측정합니다. iPad의 실제 반응 속도는 기기에서 별도로 확인합니다.
+`node tools/verify-v15.cjs`로 웹 묶음을, `node tools/verify-v15.cjs ../Impasto-v16.7-Offline.html`로 단일 파일을 검사합니다. Node.js와 @napi-rs/canvas가 필요합니다. `node tests/storage.cjs`는 중단된 저장, 동시 편집과 복구를 확인합니다. `node tools/bench-stroke.cjs`는 모의 입력과 소프트웨어 캔버스로 측정합니다. iPad의 실제 반응 속도는 기기에서 별도로 확인합니다.
 
 ### v15.2 필압 검사
 
-웹 묶음은 `node tools/verify-pressure.cjs`, 단일 파일은 `node tools/verify-pressure.cjs ../Impasto-v16.5-Offline.html`로 검사합니다. 모의 입력과 소프트웨어 캔버스를 사용합니다. 실기기 확인 항목은 FIELD-TEST.md 14절에 있습니다.
+웹 묶음은 `node tools/verify-pressure.cjs`, 단일 파일은 `node tools/verify-pressure.cjs ../Impasto-v16.7-Offline.html`로 검사합니다. 모의 입력과 소프트웨어 캔버스를 사용합니다. 실기기 확인 항목은 FIELD-TEST.md 14절에 있습니다.
