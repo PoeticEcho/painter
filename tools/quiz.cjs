@@ -8,7 +8,8 @@ const top='<!doctype html><html lang="ko"><head><meta charset="UTF-8"><meta name
 const body='<style>body{background:#f7f8fc;margin:0}main#paintLab{position:fixed}'+src('lab.css')+'</style></head><body><main id="paintLab"></main><script>'+js.replace(/<\/script/gi,'<\\/script')+'\n;paintLab(document.querySelector("#paintLab"),null).open("home");'
 const end='</script></body></html>'
 const offline=top+body+end
-const page=top+'<link rel="icon" href="icon-192.png"><link rel="manifest" href="manifest.webmanifest">'+body+'window.impastoParent=true;if(navigator.serviceWorker&&isSecureContext)navigator.serviceWorker.register("../sw.js",{scope:"../"}).catch(()=>{});'+end
+const meta='<meta name="description" content="나의 튜브 팔레트로 오늘의 색을 섞어 맞추는 색깔 퀴즈."><meta property="og:type" content="website"><meta property="og:locale" content="ko_KR"><meta property="og:title" content="Impasto · 색 맞추기"><meta property="og:description" content="나의 튜브 팔레트로 오늘의 색을 섞어 맞추는 색깔 퀴즈."><meta property="og:url" content="https://kidpainter.vercel.app/quiz/"><link rel="canonical" href="https://kidpainter.vercel.app/quiz/"><meta property="og:image" content="https://kidpainter.vercel.app/assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://kidpainter.vercel.app/assets/og.png">'
+const page=top+meta+'<link rel="icon" href="icon-192.png"><link rel="manifest" href="manifest.webmanifest">'+body+'window.impastoParent=true;if(navigator.serviceWorker&&isSecureContext)navigator.serviceWorker.register("../sw.js",{scope:"../"}).catch(()=>{});'+end
 fs.mkdirSync(folder,{recursive:true})
 for(const f of ['icon-192.png','icon-512.png','icon-mask.png'])fs.copyFileSync(path.join(dir,'assets',f),path.join(folder,f))
 const manifest=JSON.parse(src('manifest.webmanifest'))

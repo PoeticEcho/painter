@@ -1,0 +1,9 @@
+# Exclude non-runtime QA, docs, tests, build tools, and offline bundles from Vercel deployment
+qa/
+releases/
+examples/
+tests/
+tools/
+*.md
+*.zip
+node_modules/

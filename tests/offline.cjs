@@ -38,7 +38,7 @@ async function run(){
  assert.equal(request('https://other.test/a'),undefined)
  assert.equal(request(scope+'app.js','same-origin','POST'),undefined)
  assert.equal(request(scope+'my-photo.jpg'),undefined)
- for(const [,file] of read('index.html').matchAll(/(?:src|href)="([^"]+)"/g))assert(files.includes(file),file)
+ for(const [,file] of read('index.html').matchAll(/(?:src|href)="([^"]+)"/g))if(!/^https?:\/\//.test(file))assert(files.includes(file),file)
  for(const f of ['assets/dog.svg','assets/dino.svg','assets/stars.svg','assets/garden.svg','assets/turtle.svg','assets/sub.svg','assets/fruit.svg','assets/train.svg','prepare.js','paint.js','frog-art.webp','rabbit-art.webp','assets/cat.svg','assets/wings.svg','assets/orbit.svg','assets/whale.svg','assets/starlight.json'])assert.equal(await request(scope+f),'cached')
  console.log('PASS install, manifest sizes, '+files.length+' offline assets, subpath routing, version cleanup and private file exclusion')
 }
