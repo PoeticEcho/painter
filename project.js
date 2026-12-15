@@ -58,7 +58,7 @@ function restoreDesk(state){
  if(state.shape){
   regular=state.shape.regular;solid=state.shape.solid;activate(state.shape.kind,true)
  }
- if(state.paintRecipe&&Pigment.valid(state.paintRecipe)&&tool===5&&!magic&&activeNib==='water'){loadedPaint=state.paintRecipe;selectTool(5)}
+ if(state.paintRecipe&&Pigment.valid(state.paintRecipe)&&paintNibActive()){loadedPaint=state.paintRecipe;selectTool(tool)}
  future=state.future;controls()
 }
 function layered(data,actions,future=[]){
@@ -87,7 +87,7 @@ function checkProject(obj){
  need(obj?.format==='Impasto'&&[1,2,3,4,6,7,8,9,10].includes(obj.version))
  const {doc:d,desk:s}=obj
  need(d&&s&&typeof d==='object'&&!Array.isArray(d)&&typeof s==='object'&&!Array.isArray(s))
- if(s.paintRecipe!==undefined)need(obj.version===10&&Pigment.valid(s.paintRecipe)&&s.activeNib==='water'&&s.color===Pigment.css(s.paintRecipe.pigmentsQ4))
+ if(s.paintRecipe!==undefined)need(obj.version===10&&Pigment.valid(s.paintRecipe)&&takesPaint(s.tool,s.activeNib)&&s.color===Pigment.css(s.paintRecipe.pigmentsQ4))
  if(d.rosette!==undefined)need(obj.version>=8&&Patterns.valid(d.rosette))
  if(d.starSky!==undefined)need(obj.version>=8&&Patterns.validSky(d.starSky))
  const wide=obj.version>=3
@@ -179,7 +179,9 @@ function checkProject(obj){
     need(number(p.a,-7,7)&&number(p.power)&&number(p.vis)&&number(p.splash)&&number(p.r,0,wide?radiusCap[p.tool]:366)&&integer(p.seed,0,4294967295))
     need(p.color===null||Array.isArray(p.color)&&p.color.length===3&&p.color.every(v=>number(v,0,255)))
     need(p.tool!==6||p.color)
-    if(p.recipe!==undefined)need(obj.version===10&&p.tool===5&&p.nib==='water'&&p.color&&Pigment.valid(p.recipe)&&!p.shape&&!p.stamp&&!p.prism&&!p.ribbon)
+    const coatedTip=p.tool<4&&!p.nib&&p.tip===undefined||p.tool===5&&isTip(p.tip)&&!p.nib
+    if(p.recipe!==undefined)need(obj.version===10&&(coatedTip||p.tool===5&&p.nib==='water')&&p.color&&Pigment.valid(p.recipe)&&!p.shape&&!p.stamp&&!p.prism&&!p.ribbon&&!p.edit&&!p.letter&&!p.clear)
+    if(p.spent!==undefined)need(coatedTip&&p.recipe?.material==='oil'&&p.recipe.brush.finite&&number(p.spent,0,1e10))
     if(p.region!==undefined){
      need(obj.version>=9&&group.length===1&&p.tool===6&&p.region&&!p.edit&&!p.letter)
      FillRecord.scan(p.region)
@@ -198,7 +200,7 @@ function checkProject(obj){
      !p.shape&&!p.stamp&&!p.ribbon&&!p.prism&&!p.edit&&!p.letter&&p.tip===undefined&&number(p.power0))
     if(p.power0!==undefined)need(p.sweep===true)
     if(p.spectrum!==undefined)need(p.sweep&&!p.nib&&!p.recipe&&p.color&&number(p.spectrum,0,660))
-    if(p.pose!==undefined)need(p.sweep&&p.recipe?.brush?.split&&Array.isArray(p.pose)&&p.pose.length===6&&
+    if(p.pose!==undefined)need((p.sweep||coatedTip)&&p.recipe?.brush?.split&&Array.isArray(p.pose)&&p.pose.length===6&&
      p.pose.every((value,i)=>i%3===2?number(value,-7,7):number(value,-1,1)))
     if(p.begin!==undefined)need(typeof p.begin==='boolean')
     if(p.tip!==undefined||p.shape||p.stamp||p.ribbon)need(p.tool===5)

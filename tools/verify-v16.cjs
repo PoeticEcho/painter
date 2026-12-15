@@ -238,6 +238,73 @@ async function exercise(){
  }
  activeNib='water';selectTool(5);assert(!$('paletteRail').hidden)
  console.log('PASS switching away closes palette, hidden for dry nibs and visible for water')
+ // A recipe must travel with paint tools in both directions.
+ await PaintBridge.open('mix')
+ press('clear');press('t0');press('t3');press('t2');press('gel');press('wet');press('quick')
+ const pool=t('pool')
+ pool.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100})
+ const dabAt=e=>{pool.onpointerdown(e);pool.onpointerup(e)}
+ dabAt(fresh)
+ const singleShade=loadedPaint.brush.pickup[0]
+ for(const i of [2,1,0,3]){
+  selectTool(i)
+  assert(getLab().open&&!$('paletteRail').hidden)
+  assert.equal(tool,i)
+  if(i!==2)dabAt(fresh)
+  assert.deepEqual(loadedPaint.brush.pickup,[singleShade,singleShade])
+  dabAt(single)
+  assert.equal(tool,i)
+  assert.notDeepEqual(loadedPaint.brush.pickup[0],loadedPaint.brush.pickup[1])
+  settings[i][0]=33
+  const original=paint.rgb.slice()
+  drag(410,545+i*62,686,545+i*62)
+  const marks=historyList.at(-1)
+  assert(marks.length>1&&marks.every(m=>m.tool===i&&m.recipe?.medium.kind==='gel'))
+  checkProject(projectData('물감 놀이'))
+  const changed=paint.rgb.slice()
+  assert(!Buffer.from(changed).equals(Buffer.from(original)))
+  click('undo');equal(paint.rgb,original)
+  click('redo');equal(paint.rgb,changed)
+ }
+ console.log('PASS flat brush, knife, hammer and sponge retain two pigments, shape and active HUD across undo/redo')
+ const tips=Tips.starters()
+ assert(selectImported(tips[1]))
+ assert(activeNib==='custom'&&getLab().open&&loadedPaint)
+ settings[5][0]=64
+ dabAt(fresh)
+ assert.deepEqual(loadedPaint.brush.pickup,[singleShade,singleShade])
+ assert(loadedPaint.brush.finite)
+ tap(465,442)
+ const daisy=historyList.at(-1)[0]
+ assert(daisy.tip===selectedTip&&daisy.recipe!==undefined)
+ assert(selectImported(tips[0]))
+ dabAt(fresh);dabAt(single)
+ assert.equal(settings[5][0],64)
+ assert.equal(penName(),tips[0].name)
+ assert.equal(activeNib,'custom')
+ const beforeTip=paint.rgb.slice()
+ drag(410,470,710,465)
+ const trail=historyList.at(-1)
+ assert(trail.every(m=>m.tip===selectedTip&&m.recipe&&m.spent>=0))
+ assert(trail.at(-1).spent>0)
+ const pixels=paint.rgb.slice(),relief=paint.z.slice()
+ assert(!Buffer.from(pixels).equals(Buffer.from(beforeTip)))
+ const oldLoad=trail[0].recipe.brush.loadPct
+ press('mix');press('mediaTab');t('load').value=11;t('load').oninput()
+ assert.equal(trail[0].recipe.brush.loadPct,oldLoad)
+ press('close')
+ const restored=checkProject(await StudioFiles.decode(await StudioFiles.encode(projectData('붓과 물감'))))
+ await install(restored.doc,restored.actions);restoreDesk(restored.desk)
+ assert(activeNib==='custom'&&loadedPaint&&penName()===tips[0].name&&!$('paletteRail').hidden)
+ equal(paint.rgb,pixels);assert.deepEqual(paint.z,relief)
+ click('undo');equal(paint.rgb,beforeTip);click('redo');equal(paint.rgb,pixels)
+ console.log('PASS custom tips, palette state, medium, finite load, saved pixels and relief match after file reload and undo/redo')
+ const invalid=structuredClone(restored)
+ invalid.actions.at(-1)[0].tip=999
+ assert.throws(()=>checkProject(invalid))
+ const invalidNib=structuredClone(restored);invalidNib.desk.activeNib='marker'
+ assert.throws(()=>checkProject(invalidNib))
+ console.log('PASS rejected missing mask and invalid marker material')
 }
 
 env.example=name=>fs.readFileSync(path.join(base,'examples',name+'.impasto'))

@@ -56,8 +56,7 @@ const PaintBridge=(()=>{
   const y=Math.max(bounds.top+4,Math.min(bounds.bottom-box.height-4,position.y))
   Object.assign(el.style,{left:x+'px',top:y+'px',bottom:'auto',right:'auto'})
  }
- // A deliberate mixer command chooses the paint nib. Other tools
- // never expose the palette rail or keep an existing palette visible.
+ // Preserve the active paint tool. Fall back to water only for non-paint tools.
  function choosePaintNib(){
   if(paintNibActive())return
   selectTool(5)
@@ -99,6 +98,26 @@ const PaintBridge=(()=>{
   grip.ondblclick=()=>{position=null;el.style.cssText=''}
   place()
  }
+ // Use the same brush masks, spacing and relief for the small pickup
+ // swatch and the medium test sheet. The preview never writes to the artwork.
+ function preview(surface,r,from,to,size,pose){
+  if(tool===5&&activeNib!=='custom'||!paintNibActive())return false
+  if(!from)surface.trialPath={index:0}
+  const path=surface.trialPath??={index:0}
+  const custom=tool===5,tip=custom?doc.tips[selectedTip]:null
+  const radius=custom?size:1.23*size
+  const pattern=tip||{turn:true,spacing:[46.5,25,19,31][tool]}
+  if(custom)surface.tips=doc.tips
+  const ink=Pigment.rgb(r.pigmentsQ4)
+  Tips.walk(path,from,to,pattern,2*radius,(pos,a)=>{
+   const p={...pos,a,tool,r:radius,power:.66,color:ink,vis:settings[tool][1]/100,
+    splash:settings[tool][2]/100,seed:7301+(path.index++)}
+   if(custom)p.tip=selectedTip
+   coatPoint(p,path,r,pose)
+   surface.impact(p)
+  })
+  return true
+ }
  function tray(){
   if(!paintNibActive())return
   if(floating&&lab)return close()
@@ -135,11 +154,11 @@ const PaintBridge=(()=>{
   }else if(tool===4||magic==='rainbow'||magic==='starshower')selectTool(5)
   setColor(Pigment.css(r.pigmentsQ4))
   if(full){
-   loadedPaint=r;selectTool(5)
-   $('tool5').querySelector('span').textContent=penName()+' ⌄'
+   // Keep saved marks independent of subsequent changes to the live mixer.
+   loadedPaint=JSON.parse(JSON.stringify(r));selectTool(tool)
   }
   updateSize();syncInk();save()
-  if(!floating)note(full?paintName(r)+' · '+penName()+' · 붓 '+r.brush.loadPct+'%':Pigment.label(Pigment.rgb(r.pigmentsQ4))+' 색으로 그려요')
+  if(!floating)note(full?paintName(r)+' · '+(tool===5?penName():names[tool])+' · 붓 '+r.brush.loadPct+'%':Pigment.label(Pigment.rgb(r.pigmentsQ4))+' 색으로 그려요')
   return true
  }
  async function open(tab,rec){
@@ -154,7 +173,7 @@ const PaintBridge=(()=>{
   document.body.append(el);el.oncancel=e=>{e.preventDefault();close()}
   if(typeof ResizeObserver!=='undefined'){watch=new ResizeObserver(place);watch.observe(el)}
   window.addEventListener('resize',place)
-  lab=paintLab(el,{layout,align(){if(floating){position=null;el.style.cssText=''}},apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
+  lab=paintLab(el,{layout,preview,align(){if(floating){position=null;el.style.cssText=''}},apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
    sound:()=>fx.enabled?fx.level/100:0,
    simple(){close();mixer()},
    async write(list){
@@ -175,7 +194,8 @@ const PaintBridge=(()=>{
  }
  paletteEvents={
   hide(){if(floating)close()},
-  painted(){if(floating)lab?.painted()}
+  painted(){if(floating)lab?.painted()},
+  changed(){if(floating)lab?.brushChanged()}
  }
  return {open,read,receive,tray}
 })()

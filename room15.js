@@ -1028,6 +1028,30 @@ function brushSide(pose,t,side,dx,dy,length){
  return side*Math.cos(angle)+Math.sqrt(Math.max(0,1-side*side))*.76*Math.sin(angle)+.72*normal
 }
 
+// Pigment is evaluated in the contact frame of the selected tool. All the
+// separate lobes of a single sponge or hammer impression share that frame.
+function paintCoat(p){
+ const rec=p.recipe,mat=Pigment.params(rec),{water,m,gel,wet}=mat
+ const load=mat.load*(water||!rec.brush.finite?1:clamp(1-(p.spent||0)/(7+32*mat.load)))
+ const pickup=rec.brush.split&&rec.brush.pickup
+ const pair=rec.brush.split&&!pickup&&Pigment.pair(rec.pigmentsQ4)
+ const stripes=pickup||(pair&&pair.map(i=>Pigment.rgb(Pigment.one(i))))
+ const base=p.color,co=Math.cos(p.a),si=Math.sin(p.a)
+ const width=Math.max(1,p.r*(p.tool===1?.46:p.tool===2?.57:1))
+ const opacity=water?clamp((1-.84*m)*(wet?.91:1)*Math.sqrt(load)):clamp(load*1.45)*(gel?1:1-.48*m)
+ const height=water?.36*(1-.72*m)*load:load*(gel?1+3*m:1-.79*m)
+ const first=stripes?stripes[0]:base
+ const second=stripes?stripes[1]:base
+ const delta=second.map((n,i)=>n-first[i])
+ const split=delta.some(n=>n!==0)
+ return {opacity,height,first,delta,split,
+  blend(x,y){
+   let lateral=((y-p.y)*co-(x-p.x)*si)/width
+   if(p.pose)lateral=brushSide(p.pose,1,lateral,co,si,1)
+   return clamp(.5+lateral/(water?.48+m*.48:.38))
+  }}
+}
+
 class Paint {
  endSweep(){strokeTiles.delete(this.raw||this)}
  constructor(view,w,h,raw){
@@ -1092,7 +1116,8 @@ class Paint {
   }
  }
  // A curved deposit with a rolled lip, ridged centre and bristle channels.
- stroke(x,y,a,len,r,c,thick,rand,kind=0,opacity=1){
+ stroke(x,y,a,len,r,c,thick,rand,kind=0,opacity=1,coat=null){
+  if(coat){opacity*=coat.opacity;thick*=coat.height}
   this.flat=false
   let u=Math.cos(a),v=Math.sin(a),curl=(rand()-.5)*.6,phase=rand()*6.28,tilt=rand()-.5;
   let ex=x+len*u,ey=y+len*v,pad=r*1.55+1
@@ -1117,7 +1142,10 @@ class Paint {
     let profile=drop?Math.sqrt(h*edge):(.26+.34*edge+.35*lip*lip+.16*ridge+.19*tilt*s+.025*g+.01*grain)*(.25+.75*h)+(knife?.45*Math.pow(f,7):0);
     if(brush){amount*=.72+.19*g+.08*grain;profile*=.55+.29*g+.13*grain}
     let shade=1+tilt*s*.16+.028*g+.035*grain;
-    for(let j=0;j<3;j++)this.rgb[idx+j]+=(c[j]*shade-this.rgb[idx+j])*amount
+    if(coat){
+     const f=coat.split?coat.blend(px,py):0
+     for(let j=0;j<3;j++)this.rgb[idx+j]+=((coat.first[j]+f*coat.delta[j])*shade-this.rgb[idx+j])*amount
+    }else for(let j=0;j<3;j++)this.rgb[idx+j]+=(c[j]*shade-this.rgb[idx+j])*amount
     this.rgb[idx+3]+=(255-this.rgb[idx+3])*amount
     this.z[k]+=amount*(profile*thick-this.z[k]*(drop?.22:.7))
    }
@@ -1568,6 +1596,7 @@ class Paint {
    }return
   }
   if(tool===4)return this.erase(p,R,preview)
+  const coat=p.recipe?paintCoat(p):null
   let main=color||this.sample(x,y)
   let pigment=(u,v)=>{
    let local=color||this.sample(u,v),tone=.87+.25*rand()
@@ -1578,23 +1607,23 @@ class Paint {
    for(let i=0;i<n;i++){
     let dir=phi+tau*(i+rand()*.73)/n,dist=R*(.53+rand()*.45+spread*rand()**2*2.25)
     let u=Math.cos(dir),v=Math.sin(dir)
-    this.stroke(x-R*u*.13,y-R*v*.13,dir,dist,R*(.12+rand()*.28),pigment(x+u*r*.53,y+v*r*.53),H*(.45+rand()*.65),rand,rand()<.4?1:0)
+    this.stroke(x-R*u*.13,y-R*v*.13,dir,dist,R*(.12+rand()*.28),pigment(x+u*r*.53,y+v*r*.53),H*(.45+rand()*.65),rand,rand()<.4?1:0,1,coat)
    }
-   this.stroke(x-R*.68*Math.cos(a),y-R*.68*Math.sin(a),a,R*1.38,R*.69,main,H*.76,rand)
+   this.stroke(x-R*.68*Math.cos(a),y-R*.68*Math.sin(a),a,R*1.38,R*.69,main,H*.76,rand,0,1,coat)
   }else if(tool===3){
    for(let i=0;i<95;i++){
     let angle=rand()*tau,d=Math.sqrt(rand())*R,xx=x+Math.cos(angle)*d,yy=y+Math.sin(angle)*d,w=(.025+rand()*.13)*R
-    this.stroke(xx-w,yy,0,w*2,w*.87,pigment(xx,yy),H*(.21+rand()*.42),rand,3,.85)
+    this.stroke(xx-w,yy,0,w*2,w*.87,pigment(xx,yy),H*(.21+rand()*.42),rand,3,.85,coat)
    }
   }else{
    let u=Math.cos(a),v=Math.sin(a);
-   this.stroke(x-u*R*.88,y-v*R*.88,a,2*R,R*(tool===1?.46:.57),main,H,rand,tool)
+   this.stroke(x-u*R*.88,y-v*R*.88,a,2*R,R*(tool===1?.46:.57),main,H,rand,tool,1,coat)
   }
   let count=spread*(tool===0?50:tool===3?28:12)*(power+.3)
   for(let i=0;i<count;i++){
    let dir=tool===1||tool===2?a+(rand()-.5)*1.7:tau*rand(),d=R*(.65+spread*(.4+rand()*2.1)),s=R*(.014+rand()**3*.066);
    let xx=x+Math.cos(dir)*d,yy=y+Math.sin(dir)*d;
-   this.stroke(xx,yy,dir,s*(2+rand()**3*6),s,pigment(xx,yy),Math.min(s*1.3,H*.6),rand,3)
+   this.stroke(xx,yy,dir,s*(2+rand()**3*6),s,pigment(xx,yy),Math.min(s*1.3,H*.6),rand,3,1,coat)
   }
  }
  // Reuse these padded bands for relighting and the undo cache. A short
@@ -2194,7 +2223,8 @@ function showFamily(i){
   $(id).classList.remove('active');$(id).setAttribute('aria-pressed','false')
  }
  $('penMenu').textContent='붓 종류 고르기'
- $('tool5').innerHTML=nibArt(activeNib)+'<span>'+(loadedPaint?penName():'붓 종류')+' ⌄</span>'
+ $('tool5').innerHTML=nibArt(activeNib)+'<span></span>'
+ $('tool5').querySelector('span').textContent=(loadedPaint&&i===5?penName():'붓 종류')+' ⌄'
  $('tool5').title='붓 종류 · '+penName()
  $('writeTab').setAttribute('aria-pressed',draw)
  $('impactTab').setAttribute('aria-pressed',!draw)
@@ -2216,8 +2246,7 @@ function openBrushes(my=false){
   }
   demo.light()
   on('nib-'+id,()=>{
-   loadedPaint=null
-   selectTool(5)
+   if(magic)endMagic()
    nibSizes[activeNib]=settings[5][0];activeNib=id;settings[5][0]=nibSizes[id]
    selectTool(5);dialog.close();save();note(title+' · '+settings[5][0]+' px',900)
   })
@@ -2574,7 +2603,9 @@ function range(id,text,value,min,max,unit,update){
 }
 let panelTab='settings',lastInk='#ff705d',sampled='#eacdbb',sizeTimer,sizeDrag=null
 let paletteEvents=null
-function paintNibActive(){return tool===5&&activeNib==='water'&&!magic}
+// Keep the applicator separate from its pigment and medium.
+function takesPaint(i,nib){return i>=0&&i<4||i===5&&(nib==='water'||nib==='custom')}
+function paintNibActive(){return !magic&&takesPaint(tool,activeNib)}
 function syncInk(){
  const enabled=paintNibActive()
  $('paletteRail').hidden=!enabled
@@ -2715,7 +2746,7 @@ window.addEventListener('pagehide',fx.stop)
 window.addEventListener('touchend',fx.releaseGesture,{passive:true})
 function selectTool(i){
  if(doc)DeskUI.beforeTool(i)
- if(i!==5||activeNib!=="water")loadedPaint=null
+ if(!takesPaint(i,activeNib))loadedPaint=null
  if(down)cancel()
  fx.stop();setPicking(false)
  if(magic)endMagic()
@@ -2730,6 +2761,7 @@ function selectTool(i){
   hearChange()
  })))
  showFamily(i);panel();syncInk()
+ if(paintNibActive())paletteEvents?.changed?.()
 }
 names.forEach((_,i)=>on('tool'+i,()=>{
  if(down||sizeDrag)return
@@ -2740,7 +2772,12 @@ names.forEach((_,i)=>on('tool'+i,()=>{
  if(i===6){drawer(true,'color');note('선 안쪽을 톡! · 설정에서 틈새를 조절해요.',1800)}
  else drawer(i<4,'settings')
  }));selectTool(5)
-on('writeTab',()=>{selectTool(5);drawer(false)})
+on('writeTab',()=>{
+ if(tool<4&&loadedPaint&&!takesPaint(5,activeNib)){
+  nibSizes[activeNib]=settings[5][0];activeNib='water';settings[5][0]=nibSizes.water
+ }
+ selectTool(5);drawer(false)
+})
 on('impactTab',()=>{selectTool(lastImpact);drawer(false)})
 on('penMenu',()=>magic.startsWith('stamp')?stampMenu():magic&&!isShape()?wonderMenu():openBrushes())
 on('pickInk',()=>{if(picking){setPicking(false);note('색 추출을 취소했어요')}else $('dropper').click()})
@@ -2760,7 +2797,7 @@ const palette=['#262b37','#ffffff','#9b6348','#ea4252','#ff863d','#ffcb36','#99c
 function setColor(c){
  if(loadedPaint){
   loadedPaint=null;updateSize()
-  $('toolTitle').textContent=penName()
+  $('toolTitle').textContent=tool===5?penName():titles[tool]
   $('tool5').querySelector('span').textContent='붓 종류 ⌄'
  }
  previousInk=null;$('oldInk').hidden=true
@@ -3056,7 +3093,22 @@ function ring(){
  if(f<1&&tool!==4&&(tool!==5||isTrail()))requestAnimationFrame(ring)
 }
 function point(pt,a,power,drag=false){
- return {...pt,a,tool,power,cols,layer:doc.layers.active,r:radius(power)*(drag&&tool===0?.73:1),vis:settings[tool][1]/100,splash:settings[tool][2]/100,seed:Math.floor(Math.random()*4294967296),color:color?hex(color):null}
+ const p={...pt,a,tool,power,cols,layer:doc.layers.active,r:radius(power)*(drag&&tool===0?.73:1),vis:settings[tool][1]/100,splash:settings[tool][2]/100,seed:Math.floor(Math.random()*4294967296),color:color?hex(color):null}
+ if(loadedPaint&&tool<4)coatPoint(p,down,loadedPaint)
+ return p
+}
+// Store the load consumed along the path so replay is independent of event timing.
+function coatPoint(p,state,recipe,pose){
+ p.recipe=recipe
+ if(recipe.brush.split){
+  const axis=pose??(state.input?PenInput.orientation(state.input):undefined)
+  if(axis)p.pose=axis
+ }
+ if(recipe.material==='oil'&&recipe.brush.finite){
+  const prev=state.lastCoat
+  p.spent=prev?(prev.spent+Math.hypot(p.x-prev.x,p.y-prev.y)/Math.max(1,p.r)):0
+  state.lastCoat=p
+ }
 }
 function boxFor(p){return paint.box(p.x,p.y,p.r*(p.tool===4?1:1.7+p.splash*(1.2-p.vis*.63)*2.65)+9)}
 function finish(){
@@ -5533,7 +5585,7 @@ function restoreDesk(state){
  if(state.shape){
   regular=state.shape.regular;solid=state.shape.solid;activate(state.shape.kind,true)
  }
- if(state.paintRecipe&&Pigment.valid(state.paintRecipe)&&tool===5&&!magic&&activeNib==='water'){loadedPaint=state.paintRecipe;selectTool(5)}
+ if(state.paintRecipe&&Pigment.valid(state.paintRecipe)&&paintNibActive()){loadedPaint=state.paintRecipe;selectTool(tool)}
  future=state.future;controls()
 }
 function layered(data,actions,future=[]){
@@ -5562,7 +5614,7 @@ function checkProject(obj){
  need(obj?.format==='Impasto'&&[1,2,3,4,6,7,8,9,10].includes(obj.version))
  const {doc:d,desk:s}=obj
  need(d&&s&&typeof d==='object'&&!Array.isArray(d)&&typeof s==='object'&&!Array.isArray(s))
- if(s.paintRecipe!==undefined)need(obj.version===10&&Pigment.valid(s.paintRecipe)&&s.activeNib==='water'&&s.color===Pigment.css(s.paintRecipe.pigmentsQ4))
+ if(s.paintRecipe!==undefined)need(obj.version===10&&Pigment.valid(s.paintRecipe)&&takesPaint(s.tool,s.activeNib)&&s.color===Pigment.css(s.paintRecipe.pigmentsQ4))
  if(d.rosette!==undefined)need(obj.version>=8&&Patterns.valid(d.rosette))
  if(d.starSky!==undefined)need(obj.version>=8&&Patterns.validSky(d.starSky))
  const wide=obj.version>=3
@@ -5654,7 +5706,9 @@ function checkProject(obj){
     need(number(p.a,-7,7)&&number(p.power)&&number(p.vis)&&number(p.splash)&&number(p.r,0,wide?radiusCap[p.tool]:366)&&integer(p.seed,0,4294967295))
     need(p.color===null||Array.isArray(p.color)&&p.color.length===3&&p.color.every(v=>number(v,0,255)))
     need(p.tool!==6||p.color)
-    if(p.recipe!==undefined)need(obj.version===10&&p.tool===5&&p.nib==='water'&&p.color&&Pigment.valid(p.recipe)&&!p.shape&&!p.stamp&&!p.prism&&!p.ribbon)
+    const coatedTip=p.tool<4&&!p.nib&&p.tip===undefined||p.tool===5&&isTip(p.tip)&&!p.nib
+    if(p.recipe!==undefined)need(obj.version===10&&(coatedTip||p.tool===5&&p.nib==='water')&&p.color&&Pigment.valid(p.recipe)&&!p.shape&&!p.stamp&&!p.prism&&!p.ribbon&&!p.edit&&!p.letter&&!p.clear)
+    if(p.spent!==undefined)need(coatedTip&&p.recipe?.material==='oil'&&p.recipe.brush.finite&&number(p.spent,0,1e10))
     if(p.region!==undefined){
      need(obj.version>=9&&group.length===1&&p.tool===6&&p.region&&!p.edit&&!p.letter)
      FillRecord.scan(p.region)
@@ -5673,7 +5727,7 @@ function checkProject(obj){
      !p.shape&&!p.stamp&&!p.ribbon&&!p.prism&&!p.edit&&!p.letter&&p.tip===undefined&&number(p.power0))
     if(p.power0!==undefined)need(p.sweep===true)
     if(p.spectrum!==undefined)need(p.sweep&&!p.nib&&!p.recipe&&p.color&&number(p.spectrum,0,660))
-    if(p.pose!==undefined)need(p.sweep&&p.recipe?.brush?.split&&Array.isArray(p.pose)&&p.pose.length===6&&
+    if(p.pose!==undefined)need((p.sweep||coatedTip)&&p.recipe?.brush?.split&&Array.isArray(p.pose)&&p.pose.length===6&&
      p.pose.every((value,i)=>i%3===2?number(value,-7,7):number(value,-1,1)))
     if(p.begin!==undefined)need(typeof p.begin==='boolean')
     if(p.tip!==undefined||p.shape||p.stamp||p.ribbon)need(p.tool===5)
@@ -5806,7 +5860,9 @@ const Tips=(()=>{
   const r=Math.max(.85,p.r),co=Math.cos(p.a),si=Math.sin(p.a)
   const half=(Math.abs(co)+Math.abs(si))*r+1
   const [l,y,w,h]=surface.box(p.x,p.y,half)
-  const step=n/(2*r),amount=t.flow*.01*(.64+p.power*.36)/255
+  const coat=p.recipe?paintCoat(p):null
+  if(coat)surface.flat=false
+  const step=n/(2*r),amount=t.flow*.01*(.64+p.power*.36)/255*(coat?coat.opacity:1)
   for(let j=y;j<y+h;j++){
    let u=((l-p.x)*co+(j-p.y)*si)*step+n/2
    let v=((j-p.y)*co-(l-p.x)*si)*step+n/2
@@ -5818,9 +5874,13 @@ const Tips=(()=>{
     if(!a)continue
     if(a>=.08)surface.ink[k]=1
     const rgb=surface.rgb,pos=k*4
-    for(let m=0;m<3;m++)rgb[pos+m]+=(c[m]-rgb[pos+m])*a
+    if(coat){
+     const f=coat.split?coat.blend(i,j):0
+     for(let m=0;m<3;m++)rgb[pos+m]+=(coat.first[m]+f*coat.delta[m]-rgb[pos+m])*a
+    }else for(let m=0;m<3;m++)rgb[pos+m]+=(c[m]-rgb[pos+m])*a
     rgb[pos+3]+=(255-rgb[pos+3])*a
     surface.z[k]*=1-a
+    if(coat)surface.z[k]+=Math.min(18,coat.height*(1.8+2.5*p.power)*map[(v|0)*n+(u|0)]/255)*a
    }
   }
  }
@@ -5841,6 +5901,7 @@ const Tips=(()=>{
    const p=point(pos,a,power)
    p.tip=tip
    p.r*=PenInput.size(down.input,'custom')
+   if(loadedPaint)coatPoint(p,down,loadedPaint)
    if(zone)p.zone=zone
    paint.impact(p);down.list.push(p)
   })
@@ -5911,7 +5972,8 @@ function selectImported(t){
   tip=doc.tips.push({name,mask,turn,spacing,flow})-1
  }
  paint.tips=doc.tips
- selectTool(5);nibSizes[activeNib]=settings[5][0]
+ if(magic)endMagic()
+ nibSizes[activeNib]=settings[5][0]
  activeNib='custom';selectedTip=tip
  settings[5][0]=nibSizes.custom??104
  selectTool(5);original(false);dialog.close();save()
@@ -6702,7 +6764,7 @@ async function checkLocalFile(file,progress=()=>{}){
 }
 function deviceChecks(){
  modal('기기와 파일 점검',`<section class="checkCard">
- <strong>이 기기의 작업실 · v16.5</strong>
+ <strong>이 기기의 작업실 · v16.7.1</strong>
  <div class="checkLine"><span>저장소 읽기·쓰기</span><output id="probeStore"></output></div>
  <div class="checkLine"><span>자동 저장</span><output id="probeJournal"></output></div>
  <div class="checkLine"><span>오프라인 파일</span><output id="probeCache"></output></div>
@@ -6934,7 +6996,7 @@ const DeskUI=(()=>{
    ['penTip','그리기와 지우개','붓 종류를 눌러 연필, 사인펜, 형광펜, 마커, 물감붓을 골라요. 지운 뒤 크기 막대 위에 표시된 도구를 누르면 다시 그릴 수 있어요. 페인트통의 설정에서 보이는 층 전체 또는 현재 층의 경계를 골라요. 작은 틈은 최대 3px까지 보정해요. 색은 선택한 층에만 들어가요.'],
    ['tune','손가락과 펜, 크기 조절','도구함에서 자동, 손 모드, 펜 전용을 골라요. 자동에서는 손가락은 일정한 굵기로, 필압이 감지되는 펜은 힘에 따라 그려요. 손 모드에서는 펜도 같은 굵기예요. 펜 필압에서 굵기 반응을 고르고 시험해 보세요. 도구 막대 위치도 도구함에서 바꿔요. 위로 밀면 굵어지고, 아래로 밀면 가늘어져요. 막대를 누른 채 캔버스 쪽으로 조금 당기면 미세 조절이 돼요. 아래 px를 눌러 최대 크기를 바꿔요. 손 모드에서는 손가락으로 화면을 옮기거나 확대해요. 펜 전용은 캔버스의 터치를 막아요. 막대의 손이나 펜을 다시 누르면 자동으로 돌아가요.'],
    ['dropper','색과 나만의 붓','동그라미를 누르면 팔레트가 열려요. 색 추출을 누르고 그림을 짚어 보세요. 도구함의 내 붓에서 직접 만든 그림이나 지원되는 붓끝을 가져와요. 시험한 붓은 닫기 전에 저장해 주세요.'],
-   ['blend','튜브로 만든 물감','물감붓을 고른 뒤 🎨에서 한 번 찍으면 한 색, 연달아 두 번 찍으면 두 색으로 그려요. 그린 뒤에는 다시 첫 색부터 골라요. 위쪽 손잡이로 옮기거나 −로 접을 수 있어요. 내 물감에서 저장한 배합을 삭제할 수 있어요. 손이나 나이프로 밀어 보세요. 수채화는 물을, 유화는 오일이나 젤을 더해요. 시험지에 직접 그은 뒤 물감째 쓰기를 누르세요. 색만 쓰기는 현재 도구의 기본색만 바꿔요. 색상 메뉴의 내 물감에서 작품에 쓴 배합도 다시 꺼낼 수 있어요.'],
+   ['blend','튜브로 만든 물감','물감붓, 내 붓 또는 물감 놀이 도구를 고른 뒤 🎨에서 한 번 찍으면 한 색, 연달아 두 번 찍으면 두 색으로 그려요. 그린 뒤에는 다시 첫 색부터 골라요. 위쪽 손잡이로 옮기거나 −로 접을 수 있어요. 내 물감에서 저장한 배합을 삭제할 수 있어요. 손이나 나이프로 밀어 보세요. 수채화는 물을, 유화는 오일이나 젤을 더해요. 시험지에 직접 그은 뒤 물감째 쓰기를 누르세요. 색만 쓰기는 현재 도구의 기본색만 바꿔요. 색상 메뉴의 내 물감에서 작품에 쓴 배합도 다시 꺼낼 수 있어요.'],
    ['spark','색깔 퀴즈','내 색과 목표색이 95% 이상 비슷해지면 성공이에요. 99%에 도전한 뒤 최고 점수를 누르면 그 배합으로 돌아가요. 이 색으로 그리기에서 물이나 유화 매질을 조절해 보세요. 별도 퀴즈에서 받은 .impastopaint 파일은 색 섞기 → 불러오기로 열어요.'],
    ['mallet','사진으로 물감 놀이','새 작품에서 사진을 골라 바탕을 정해요. 망치를 오래 누를수록 물감이 멀리 퍼져요. 나이프, 평붓, 스펀지도 써 보세요. 위쪽 격자로 사진의 색을 가져올 칸을 확인해요. 토끼와 개구리의 완성작은 예시 이미지예요.'],
    ['spark','만다라와 스타샤워','도구함에서 만다라를 누르고 그리기 시작을 눌러요. 갈래 수가 표시된 톱니를 누르면 다시 설정해요. 스타샤워는 검은 새 종이에서 시작해요. 새 작품을 누르면 같은 놀이를 계속할 수 있어요. 버리기를 고르면 보관하지 않은 내용이 사라져요.'],
@@ -6943,7 +7005,7 @@ const DeskUI=(()=>{
    ['save','보관과 파일 저장','자동 저장은 이 브라우저에서 마지막으로 그리던 그림을 이어 줘요. 저장에서 내 그림에 사본 보관을 선택하면 지금 상태를 따로 남겨요. 사이트 데이터를 지우면 둘 다 사라질 수 있어요. 소중한 그림은 .impasto 파일로 저장해 주세요. 다른 기기로 옮기거나 홈 화면에 설치하기 전에는 저장·백업에서 전체 백업을 받아 두세요.'],
    ['share','공유와 개인 정보','공유에서 서명, PNG, 투명 PNG, JPG를 골라요. 작가 기록은 공유할 때마다 꺼져 있어요. 켜면 받는 사람이 필명과 작품 ID, 내보낸 시각을 읽을 수 있어요. 편집용 작품 파일에는 원본 사진, 숨긴 층과 붓도 들어가요. 어른과 함께 확인한 다음 공유해요.']
   ]
-  modal('작업실 사용법 · v16.7','<div class="shortGuide">'+topics.map(([glyph,label,body])=>'<details name="helpTopic"><summary>'+icon(glyph)+label+'</summary><p>'+body+'</p></details>').join('')+'</div><button class="primary" id="ok">그림으로 돌아가기</button>')
+  modal('작업실 사용법 · v16.7.1','<div class="shortGuide">'+topics.map(([glyph,label,body])=>'<details name="helpTopic"><summary>'+icon(glyph)+label+'</summary><p>'+body+'</p></details>').join('')+'</div><button class="primary" id="ok">그림으로 돌아가기</button>')
  }
  function options(){
   return '<div class="deviceOpts"><div class="sideOpts" role="group" aria-label="도구 막대 위치"><span>도구 막대</span><button id="railLeft">왼쪽</button><button id="railRight">오른쪽</button></div>'+
@@ -7579,7 +7641,7 @@ function paintLab(root,host){
  const str=q=>q.map((a,i)=>a?P.names[i]+' '+a/4:'').filter(Boolean).join(' · ')
  const tone=q=>P.label(P.rgb(q))
  const recipeTitle=v=>P.pairLabels(v)?.join(' + ')||tone(v.pigmentsQ4)
- let wetDraft=null,openPickup=null,afterStroke=null
+ let wetDraft=null,openPickup=null,afterStroke=null,brushChanged=null
  const empty=()=>P.recipe(Q,'water',0,65)
  const which=r=>r.medium.kind==='water'?'수채화':r.medium.kind==='gel'?'유화 · 젤':'유화 · 오일'
  const tag=(id,title,cls='')=>'<button type="button" class="'+cls+'" id="pl-'+id+'">'+title+'</button>'
@@ -7661,7 +7723,7 @@ function paintLab(root,host){
  }
  function stop(){
   stopHolding();rememberSurface()
-  board?.destroy();board=null;hand=null;clearTimeout(timer);openPickup=null;afterStroke=null
+  board?.destroy();board=null;hand=null;clearTimeout(timer);openPickup=null;afterStroke=null;brushChanged=null
  }
  function shell(next,body){
   stop();page=next;root.scrollTop=0
@@ -8093,6 +8155,10 @@ function paintLab(root,host){
   }
   // Only a committed artwork stroke ends a pending two-colour selection.
   // A pan, cancelled pointer or tap on bare paper is not a paint stroke.
+  if(hud)brushChanged=()=>{
+   if(picking)showPicks()
+   else if($('editor').classList.contains('pl-material'))paper()
+  }
   if(hud)afterStroke=()=>{
    if(!picking||!picking.slots.some(Boolean))return
    picking.index=0;picking.fresh=true
@@ -8134,7 +8200,7 @@ function paintLab(root,host){
    let prev
    for(let x=36;x<=444;x+=8){
     const pos={x,y:66+16*Math.sin(x/67)}
-    sw.impact({...pos,from:prev||pos,begin:!prev,sweep:true,power0:.68,tool:5,nib:'water',recipe:preview,color:base,power:.68,r:radius})
+    if(!hud||!host.preview?.(sw,preview,prev,pos,25))sw.impact({...pos,from:prev||pos,begin:!prev,sweep:true,power0:.68,tool:5,nib:'water',recipe:preview,color:base,power:.68,r:radius})
     prev=pos
    }
    sw.light()
@@ -8348,6 +8414,7 @@ function paintLab(root,host){
    paperPaint.light()
   }
   function swatch(b,a,size,pose){
+   if(hud&&host.preview?.(paperPaint,r,a,b,size,pose))return
    paperPaint.impact({...b,from:a||b,begin:!a,sweep:true,pose,power0:.66,tool:5,nib:'water',recipe:r,color:P.rgb(r.pigmentsQ4),power:.66,r:size*P.params(r).width})
   }
   function adjust(...args){
@@ -8522,7 +8589,7 @@ function paintLab(root,host){
  document.addEventListener?.('visibilitychange',invisible)
  window.addEventListener('orientationchange',release)
  window.addEventListener('blur',release)
- return {painted(){afterStroke?.()},open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host){
+ return {painted(){afterStroke?.()},brushChanged(){brushChanged?.()},open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host){
     mix(rec);if(P.sum(r.pigmentsQ4))openPickup(true)
    }else if(next==='mix')mix(rec);else if(next==='shelf')showShelf();else home()},
   destroy(){stop();document.removeEventListener?.('visibilitychange',invisible);window.removeEventListener('orientationchange',release);window.removeEventListener('blur',release);root.onkeydown=null;ac?.close().catch(()=>{});root.replaceChildren()}}
@@ -8587,8 +8654,7 @@ const PaintBridge=(()=>{
   const y=Math.max(bounds.top+4,Math.min(bounds.bottom-box.height-4,position.y))
   Object.assign(el.style,{left:x+'px',top:y+'px',bottom:'auto',right:'auto'})
  }
- // A deliberate mixer command chooses the paint nib. Other tools
- // never expose the palette rail or keep an existing palette visible.
+ // Preserve the active paint tool. Fall back to water only for non-paint tools.
  function choosePaintNib(){
   if(paintNibActive())return
   selectTool(5)
@@ -8630,6 +8696,26 @@ const PaintBridge=(()=>{
   grip.ondblclick=()=>{position=null;el.style.cssText=''}
   place()
  }
+ // Use the same brush masks, spacing and relief for the small pickup
+ // swatch and the medium test sheet. The preview never writes to the artwork.
+ function preview(surface,r,from,to,size,pose){
+  if(tool===5&&activeNib!=='custom'||!paintNibActive())return false
+  if(!from)surface.trialPath={index:0}
+  const path=surface.trialPath??={index:0}
+  const custom=tool===5,tip=custom?doc.tips[selectedTip]:null
+  const radius=custom?size:1.23*size
+  const pattern=tip||{turn:true,spacing:[46.5,25,19,31][tool]}
+  if(custom)surface.tips=doc.tips
+  const ink=Pigment.rgb(r.pigmentsQ4)
+  Tips.walk(path,from,to,pattern,2*radius,(pos,a)=>{
+   const p={...pos,a,tool,r:radius,power:.66,color:ink,vis:settings[tool][1]/100,
+    splash:settings[tool][2]/100,seed:7301+(path.index++)}
+   if(custom)p.tip=selectedTip
+   coatPoint(p,path,r,pose)
+   surface.impact(p)
+  })
+  return true
+ }
  function tray(){
   if(!paintNibActive())return
   if(floating&&lab)return close()
@@ -8666,11 +8752,11 @@ const PaintBridge=(()=>{
   }else if(tool===4||magic==='rainbow'||magic==='starshower')selectTool(5)
   setColor(Pigment.css(r.pigmentsQ4))
   if(full){
-   loadedPaint=r;selectTool(5)
-   $('tool5').querySelector('span').textContent=penName()+' ⌄'
+   // Keep saved marks independent of subsequent changes to the live mixer.
+   loadedPaint=JSON.parse(JSON.stringify(r));selectTool(tool)
   }
   updateSize();syncInk();save()
-  if(!floating)note(full?paintName(r)+' · '+penName()+' · 붓 '+r.brush.loadPct+'%':Pigment.label(Pigment.rgb(r.pigmentsQ4))+' 색으로 그려요')
+  if(!floating)note(full?paintName(r)+' · '+(tool===5?penName():names[tool])+' · 붓 '+r.brush.loadPct+'%':Pigment.label(Pigment.rgb(r.pigmentsQ4))+' 색으로 그려요')
   return true
  }
  async function open(tab,rec){
@@ -8685,7 +8771,7 @@ const PaintBridge=(()=>{
   document.body.append(el);el.oncancel=e=>{e.preventDefault();close()}
   if(typeof ResizeObserver!=='undefined'){watch=new ResizeObserver(place);watch.observe(el)}
   window.addEventListener('resize',place)
-  lab=paintLab(el,{layout,align(){if(floating){position=null;el.style.cssText=''}},apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
+  lab=paintLab(el,{layout,preview,align(){if(floating){position=null;el.style.cssText=''}},apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
    sound:()=>fx.enabled?fx.level/100:0,
    simple(){close();mixer()},
    async write(list){
@@ -8706,7 +8792,8 @@ const PaintBridge=(()=>{
  }
  paletteEvents={
   hide(){if(floating)close()},
-  painted(){if(floating)lab?.painted()}
+  painted(){if(floating)lab?.painted()},
+  changed(){if(floating)lab?.brushChanged()}
  }
  return {open,read,receive,tray}
 })()

@@ -31,7 +31,8 @@ function showFamily(i){
   $(id).classList.remove('active');$(id).setAttribute('aria-pressed','false')
  }
  $('penMenu').textContent='붓 종류 고르기'
- $('tool5').innerHTML=nibArt(activeNib)+'<span>'+(loadedPaint?penName():'붓 종류')+' ⌄</span>'
+ $('tool5').innerHTML=nibArt(activeNib)+'<span></span>'
+ $('tool5').querySelector('span').textContent=(loadedPaint&&i===5?penName():'붓 종류')+' ⌄'
  $('tool5').title='붓 종류 · '+penName()
  $('writeTab').setAttribute('aria-pressed',draw)
  $('impactTab').setAttribute('aria-pressed',!draw)
@@ -53,8 +54,7 @@ function openBrushes(my=false){
   }
   demo.light()
   on('nib-'+id,()=>{
-   loadedPaint=null
-   selectTool(5)
+   if(magic)endMagic()
    nibSizes[activeNib]=settings[5][0];activeNib=id;settings[5][0]=nibSizes[id]
    selectTool(5);dialog.close();save();note(title+' · '+settings[5][0]+' px',900)
   })

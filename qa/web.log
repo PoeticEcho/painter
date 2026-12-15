@@ -3,15 +3,16 @@ PASS bottom-layer highlighter alpha, triangular lasso mask and protected templat
 PASS partial opacity on multiple upper sheets, hidden layers and sixth-layer tile undo
 PASS pale object with similar brightness, bounded refinement and selection paths
 PASS GBR round trip, ABR raw + PackBits, Procreate shape archives, PNG alpha, bad files, spacing, v4 layers/replay and validation
+PASS rendered pickup pixels, two sides, load and 180-degree roll for four paint tools and three custom brushes
 PASS missing offline files, wrong-build refusal, exact repair of all 40 assets, private data excluded
 PASS storage probe success and abort leave current work and revision intact
 PASS soft eraser rim and core, 800px overlap, edge clipping, height, multi-layer lighting, ink boundaries, undo, redo, frame delivery
 PASS diagonal full-scan pixel oracle, both layers, height, four impact tools and sparse undo/redo
 PASS bounded bucket region, shared queue, restored fill boundary and two-layer redo
 PASS 2048x1536 diagonal refresh 204392 / 2854800 pixels, full-canvas cache fallback
-fill: 5.3ms
+fill: 4.058ms
 PASS closed 1px, similar colors, outside, refill, diagonals, corner, full paper 256 256
-fill: 112.418ms
+fill: 98.088ms
 PASS closed 1px, similar colors, outside, refill, diagonals, corner, full paper 2048 1536
 PASS colouring sheet outline, locked section and bucket
 PASS 24 stamps, 11 pens, v2 sample, validation, isolated layers, eraser, bucket, opacity, ribbon joins, playback
@@ -36,7 +37,7 @@ PASS diagonal bridge, transparent alpha barrier, tolerance and current sheet
 PASS 120 randomized flood comparisons, bitset fallback, truncated and invalid runs
 PASS full sheet 1 12 0.0 ms search 4 base64 chars
 PASS full sheet 12 1 0.0 ms search 4 base64 chars
-PASS full sheet 2048 1536 52.3 ms search 8 base64 chars
+PASS full sheet 2048 1536 54.4 ms search 8 base64 chars
 PASS closed antialiased circle, protected edge pixels 890
 PASS all slider positions, cap and numeric controls, independent limits, v3 history and rejection of invalid widths
 PASS 25 material profiles, smooth continuous loops and preview bounds
@@ -118,3 +119,6 @@ PASS studio palette, autosave, malformed material rejection and IMPBOX2 recovery
 PASS modeless painting, single pickup, delete cancellation, durable deletion, history and active brush intact
 PASS five puzzles, 100% via tube presses, best recovery, shelf, isolated undo
 PASS switching away closes palette, hidden for dry nibs and visible for water
+PASS flat brush, knife, hammer and sponge retain two pigments, shape and active HUD across undo/redo
+PASS custom tips, palette state, medium, finite load, saved pixels and relief match after file reload and undo/redo
+PASS rejected missing mask and invalid marker material

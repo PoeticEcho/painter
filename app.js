@@ -63,7 +63,9 @@ function range(id,text,value,min,max,unit,update){
 }
 let panelTab='settings',lastInk='#ff705d',sampled='#eacdbb',sizeTimer,sizeDrag=null
 let paletteEvents=null
-function paintNibActive(){return tool===5&&activeNib==='water'&&!magic}
+// Keep the applicator separate from its pigment and medium.
+function takesPaint(i,nib){return i>=0&&i<4||i===5&&(nib==='water'||nib==='custom')}
+function paintNibActive(){return !magic&&takesPaint(tool,activeNib)}
 function syncInk(){
  const enabled=paintNibActive()
  $('paletteRail').hidden=!enabled
@@ -204,7 +206,7 @@ window.addEventListener('pagehide',fx.stop)
 window.addEventListener('touchend',fx.releaseGesture,{passive:true})
 function selectTool(i){
  if(doc)DeskUI.beforeTool(i)
- if(i!==5||activeNib!=="water")loadedPaint=null
+ if(!takesPaint(i,activeNib))loadedPaint=null
  if(down)cancel()
  fx.stop();setPicking(false)
  if(magic)endMagic()
@@ -219,6 +221,7 @@ function selectTool(i){
   hearChange()
  })))
  showFamily(i);panel();syncInk()
+ if(paintNibActive())paletteEvents?.changed?.()
 }
 names.forEach((_,i)=>on('tool'+i,()=>{
  if(down||sizeDrag)return
@@ -229,7 +232,12 @@ names.forEach((_,i)=>on('tool'+i,()=>{
  if(i===6){drawer(true,'color');note('선 안쪽을 톡! · 설정에서 틈새를 조절해요.',1800)}
  else drawer(i<4,'settings')
  }));selectTool(5)
-on('writeTab',()=>{selectTool(5);drawer(false)})
+on('writeTab',()=>{
+ if(tool<4&&loadedPaint&&!takesPaint(5,activeNib)){
+  nibSizes[activeNib]=settings[5][0];activeNib='water';settings[5][0]=nibSizes.water
+ }
+ selectTool(5);drawer(false)
+})
 on('impactTab',()=>{selectTool(lastImpact);drawer(false)})
 on('penMenu',()=>magic.startsWith('stamp')?stampMenu():magic&&!isShape()?wonderMenu():openBrushes())
 on('pickInk',()=>{if(picking){setPicking(false);note('색 추출을 취소했어요')}else $('dropper').click()})
@@ -249,7 +257,7 @@ const palette=['#262b37','#ffffff','#9b6348','#ea4252','#ff863d','#ffcb36','#99c
 function setColor(c){
  if(loadedPaint){
   loadedPaint=null;updateSize()
-  $('toolTitle').textContent=penName()
+  $('toolTitle').textContent=tool===5?penName():titles[tool]
   $('tool5').querySelector('span').textContent='붓 종류 ⌄'
  }
  previousInk=null;$('oldInk').hidden=true
@@ -545,7 +553,22 @@ function ring(){
  if(f<1&&tool!==4&&(tool!==5||isTrail()))requestAnimationFrame(ring)
 }
 function point(pt,a,power,drag=false){
- return {...pt,a,tool,power,cols,layer:doc.layers.active,r:radius(power)*(drag&&tool===0?.73:1),vis:settings[tool][1]/100,splash:settings[tool][2]/100,seed:Math.floor(Math.random()*4294967296),color:color?hex(color):null}
+ const p={...pt,a,tool,power,cols,layer:doc.layers.active,r:radius(power)*(drag&&tool===0?.73:1),vis:settings[tool][1]/100,splash:settings[tool][2]/100,seed:Math.floor(Math.random()*4294967296),color:color?hex(color):null}
+ if(loadedPaint&&tool<4)coatPoint(p,down,loadedPaint)
+ return p
+}
+// Store the load consumed along the path so replay is independent of event timing.
+function coatPoint(p,state,recipe,pose){
+ p.recipe=recipe
+ if(recipe.brush.split){
+  const axis=pose??(state.input?PenInput.orientation(state.input):undefined)
+  if(axis)p.pose=axis
+ }
+ if(recipe.material==='oil'&&recipe.brush.finite){
+  const prev=state.lastCoat
+  p.spent=prev?(prev.spent+Math.hypot(p.x-prev.x,p.y-prev.y)/Math.max(1,p.r)):0
+  state.lastCoat=p
+ }
 }
 function boxFor(p){return paint.box(p.x,p.y,p.r*(p.tool===4?1:1.7+p.splash*(1.2-p.vis*.63)*2.65)+9)}
 function finish(){

@@ -48,6 +48,30 @@ function brushSide(pose,t,side,dx,dy,length){
  return side*Math.cos(angle)+Math.sqrt(Math.max(0,1-side*side))*.76*Math.sin(angle)+.72*normal
 }
 
+// Pigment is evaluated in the contact frame of the selected tool. All the
+// separate lobes of a single sponge or hammer impression share that frame.
+function paintCoat(p){
+ const rec=p.recipe,mat=Pigment.params(rec),{water,m,gel,wet}=mat
+ const load=mat.load*(water||!rec.brush.finite?1:clamp(1-(p.spent||0)/(7+32*mat.load)))
+ const pickup=rec.brush.split&&rec.brush.pickup
+ const pair=rec.brush.split&&!pickup&&Pigment.pair(rec.pigmentsQ4)
+ const stripes=pickup||(pair&&pair.map(i=>Pigment.rgb(Pigment.one(i))))
+ const base=p.color,co=Math.cos(p.a),si=Math.sin(p.a)
+ const width=Math.max(1,p.r*(p.tool===1?.46:p.tool===2?.57:1))
+ const opacity=water?clamp((1-.84*m)*(wet?.91:1)*Math.sqrt(load)):clamp(load*1.45)*(gel?1:1-.48*m)
+ const height=water?.36*(1-.72*m)*load:load*(gel?1+3*m:1-.79*m)
+ const first=stripes?stripes[0]:base
+ const second=stripes?stripes[1]:base
+ const delta=second.map((n,i)=>n-first[i])
+ const split=delta.some(n=>n!==0)
+ return {opacity,height,first,delta,split,
+  blend(x,y){
+   let lateral=((y-p.y)*co-(x-p.x)*si)/width
+   if(p.pose)lateral=brushSide(p.pose,1,lateral,co,si,1)
+   return clamp(.5+lateral/(water?.48+m*.48:.38))
+  }}
+}
+
 class Paint {
  endSweep(){strokeTiles.delete(this.raw||this)}
  constructor(view,w,h,raw){
@@ -112,7 +136,8 @@ class Paint {
   }
  }
  // A curved deposit with a rolled lip, ridged centre and bristle channels.
- stroke(x,y,a,len,r,c,thick,rand,kind=0,opacity=1){
+ stroke(x,y,a,len,r,c,thick,rand,kind=0,opacity=1,coat=null){
+  if(coat){opacity*=coat.opacity;thick*=coat.height}
   this.flat=false
   let u=Math.cos(a),v=Math.sin(a),curl=(rand()-.5)*.6,phase=rand()*6.28,tilt=rand()-.5;
   let ex=x+len*u,ey=y+len*v,pad=r*1.55+1
@@ -137,7 +162,10 @@ class Paint {
     let profile=drop?Math.sqrt(h*edge):(.26+.34*edge+.35*lip*lip+.16*ridge+.19*tilt*s+.025*g+.01*grain)*(.25+.75*h)+(knife?.45*Math.pow(f,7):0);
     if(brush){amount*=.72+.19*g+.08*grain;profile*=.55+.29*g+.13*grain}
     let shade=1+tilt*s*.16+.028*g+.035*grain;
-    for(let j=0;j<3;j++)this.rgb[idx+j]+=(c[j]*shade-this.rgb[idx+j])*amount
+    if(coat){
+     const f=coat.split?coat.blend(px,py):0
+     for(let j=0;j<3;j++)this.rgb[idx+j]+=((coat.first[j]+f*coat.delta[j])*shade-this.rgb[idx+j])*amount
+    }else for(let j=0;j<3;j++)this.rgb[idx+j]+=(c[j]*shade-this.rgb[idx+j])*amount
     this.rgb[idx+3]+=(255-this.rgb[idx+3])*amount
     this.z[k]+=amount*(profile*thick-this.z[k]*(drop?.22:.7))
    }
@@ -588,6 +616,7 @@ class Paint {
    }return
   }
   if(tool===4)return this.erase(p,R,preview)
+  const coat=p.recipe?paintCoat(p):null
   let main=color||this.sample(x,y)
   let pigment=(u,v)=>{
    let local=color||this.sample(u,v),tone=.87+.25*rand()
@@ -598,23 +627,23 @@ class Paint {
    for(let i=0;i<n;i++){
     let dir=phi+tau*(i+rand()*.73)/n,dist=R*(.53+rand()*.45+spread*rand()**2*2.25)
     let u=Math.cos(dir),v=Math.sin(dir)
-    this.stroke(x-R*u*.13,y-R*v*.13,dir,dist,R*(.12+rand()*.28),pigment(x+u*r*.53,y+v*r*.53),H*(.45+rand()*.65),rand,rand()<.4?1:0)
+    this.stroke(x-R*u*.13,y-R*v*.13,dir,dist,R*(.12+rand()*.28),pigment(x+u*r*.53,y+v*r*.53),H*(.45+rand()*.65),rand,rand()<.4?1:0,1,coat)
    }
-   this.stroke(x-R*.68*Math.cos(a),y-R*.68*Math.sin(a),a,R*1.38,R*.69,main,H*.76,rand)
+   this.stroke(x-R*.68*Math.cos(a),y-R*.68*Math.sin(a),a,R*1.38,R*.69,main,H*.76,rand,0,1,coat)
   }else if(tool===3){
    for(let i=0;i<95;i++){
     let angle=rand()*tau,d=Math.sqrt(rand())*R,xx=x+Math.cos(angle)*d,yy=y+Math.sin(angle)*d,w=(.025+rand()*.13)*R
-    this.stroke(xx-w,yy,0,w*2,w*.87,pigment(xx,yy),H*(.21+rand()*.42),rand,3,.85)
+    this.stroke(xx-w,yy,0,w*2,w*.87,pigment(xx,yy),H*(.21+rand()*.42),rand,3,.85,coat)
    }
   }else{
    let u=Math.cos(a),v=Math.sin(a);
-   this.stroke(x-u*R*.88,y-v*R*.88,a,2*R,R*(tool===1?.46:.57),main,H,rand,tool)
+   this.stroke(x-u*R*.88,y-v*R*.88,a,2*R,R*(tool===1?.46:.57),main,H,rand,tool,1,coat)
   }
   let count=spread*(tool===0?50:tool===3?28:12)*(power+.3)
   for(let i=0;i<count;i++){
    let dir=tool===1||tool===2?a+(rand()-.5)*1.7:tau*rand(),d=R*(.65+spread*(.4+rand()*2.1)),s=R*(.014+rand()**3*.066);
    let xx=x+Math.cos(dir)*d,yy=y+Math.sin(dir)*d;
-   this.stroke(xx,yy,dir,s*(2+rand()**3*6),s,pigment(xx,yy),Math.min(s*1.3,H*.6),rand,3)
+   this.stroke(xx,yy,dir,s*(2+rand()**3*6),s,pigment(xx,yy),Math.min(s*1.3,H*.6),rand,3,1,coat)
   }
  }
  // Reuse these padded bands for relighting and the undo cache. A short

@@ -82,7 +82,7 @@ async function checkLocalFile(file,progress=()=>{}){
 }
 function deviceChecks(){
  modal('기기와 파일 점검',`<section class="checkCard">
- <strong>이 기기의 작업실 · v16.5</strong>
+ <strong>이 기기의 작업실 · v16.7.1</strong>
  <div class="checkLine"><span>저장소 읽기·쓰기</span><output id="probeStore"></output></div>
  <div class="checkLine"><span>자동 저장</span><output id="probeJournal"></output></div>
  <div class="checkLine"><span>오프라인 파일</span><output id="probeCache"></output></div>

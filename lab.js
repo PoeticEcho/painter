@@ -11,7 +11,7 @@ function paintLab(root,host){
  const str=q=>q.map((a,i)=>a?P.names[i]+' '+a/4:'').filter(Boolean).join(' · ')
  const tone=q=>P.label(P.rgb(q))
  const recipeTitle=v=>P.pairLabels(v)?.join(' + ')||tone(v.pigmentsQ4)
- let wetDraft=null,openPickup=null,afterStroke=null
+ let wetDraft=null,openPickup=null,afterStroke=null,brushChanged=null
  const empty=()=>P.recipe(Q,'water',0,65)
  const which=r=>r.medium.kind==='water'?'수채화':r.medium.kind==='gel'?'유화 · 젤':'유화 · 오일'
  const tag=(id,title,cls='')=>'<button type="button" class="'+cls+'" id="pl-'+id+'">'+title+'</button>'
@@ -93,7 +93,7 @@ function paintLab(root,host){
  }
  function stop(){
   stopHolding();rememberSurface()
-  board?.destroy();board=null;hand=null;clearTimeout(timer);openPickup=null;afterStroke=null
+  board?.destroy();board=null;hand=null;clearTimeout(timer);openPickup=null;afterStroke=null;brushChanged=null
  }
  function shell(next,body){
   stop();page=next;root.scrollTop=0
@@ -525,6 +525,10 @@ function paintLab(root,host){
   }
   // Only a committed artwork stroke ends a pending two-colour selection.
   // A pan, cancelled pointer or tap on bare paper is not a paint stroke.
+  if(hud)brushChanged=()=>{
+   if(picking)showPicks()
+   else if($('editor').classList.contains('pl-material'))paper()
+  }
   if(hud)afterStroke=()=>{
    if(!picking||!picking.slots.some(Boolean))return
    picking.index=0;picking.fresh=true
@@ -566,7 +570,7 @@ function paintLab(root,host){
    let prev
    for(let x=36;x<=444;x+=8){
     const pos={x,y:66+16*Math.sin(x/67)}
-    sw.impact({...pos,from:prev||pos,begin:!prev,sweep:true,power0:.68,tool:5,nib:'water',recipe:preview,color:base,power:.68,r:radius})
+    if(!hud||!host.preview?.(sw,preview,prev,pos,25))sw.impact({...pos,from:prev||pos,begin:!prev,sweep:true,power0:.68,tool:5,nib:'water',recipe:preview,color:base,power:.68,r:radius})
     prev=pos
    }
    sw.light()
@@ -780,6 +784,7 @@ function paintLab(root,host){
    paperPaint.light()
   }
   function swatch(b,a,size,pose){
+   if(hud&&host.preview?.(paperPaint,r,a,b,size,pose))return
    paperPaint.impact({...b,from:a||b,begin:!a,sweep:true,pose,power0:.66,tool:5,nib:'water',recipe:r,color:P.rgb(r.pigmentsQ4),power:.66,r:size*P.params(r).width})
   }
   function adjust(...args){
@@ -954,7 +959,7 @@ function paintLab(root,host){
  document.addEventListener?.('visibilitychange',invisible)
  window.addEventListener('orientationchange',release)
  window.addEventListener('blur',release)
- return {painted(){afterStroke?.()},open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host){
+ return {painted(){afterStroke?.()},brushChanged(){brushChanged?.()},open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host){
     mix(rec);if(P.sum(r.pigmentsQ4))openPickup(true)
    }else if(next==='mix')mix(rec);else if(next==='shelf')showShelf();else home()},
   destroy(){stop();document.removeEventListener?.('visibilitychange',invisible);window.removeEventListener('orientationchange',release);window.removeEventListener('blur',release);root.onkeydown=null;ac?.close().catch(()=>{});root.replaceChildren()}}

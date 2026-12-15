@@ -47,3 +47,6 @@ PASS studio palette, autosave, malformed material rejection and IMPBOX2 recovery
 PASS modeless painting, single pickup, delete cancellation, durable deletion, history and active brush intact
 PASS five puzzles, 100% via tube presses, best recovery, shelf, isolated undo
 PASS switching away closes palette, hidden for dry nibs and visible for water
+PASS flat brush, knife, hammer and sponge retain two pigments, shape and active HUD across undo/redo
+PASS custom tips, palette state, medium, finite load, saved pixels and relief match after file reload and undo/redo
+PASS rejected missing mask and invalid marker material

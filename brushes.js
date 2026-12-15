@@ -15,7 +15,9 @@ const Tips=(()=>{
   const r=Math.max(.85,p.r),co=Math.cos(p.a),si=Math.sin(p.a)
   const half=(Math.abs(co)+Math.abs(si))*r+1
   const [l,y,w,h]=surface.box(p.x,p.y,half)
-  const step=n/(2*r),amount=t.flow*.01*(.64+p.power*.36)/255
+  const coat=p.recipe?paintCoat(p):null
+  if(coat)surface.flat=false
+  const step=n/(2*r),amount=t.flow*.01*(.64+p.power*.36)/255*(coat?coat.opacity:1)
   for(let j=y;j<y+h;j++){
    let u=((l-p.x)*co+(j-p.y)*si)*step+n/2
    let v=((j-p.y)*co-(l-p.x)*si)*step+n/2
@@ -27,9 +29,13 @@ const Tips=(()=>{
     if(!a)continue
     if(a>=.08)surface.ink[k]=1
     const rgb=surface.rgb,pos=k*4
-    for(let m=0;m<3;m++)rgb[pos+m]+=(c[m]-rgb[pos+m])*a
+    if(coat){
+     const f=coat.split?coat.blend(i,j):0
+     for(let m=0;m<3;m++)rgb[pos+m]+=(coat.first[m]+f*coat.delta[m]-rgb[pos+m])*a
+    }else for(let m=0;m<3;m++)rgb[pos+m]+=(c[m]-rgb[pos+m])*a
     rgb[pos+3]+=(255-rgb[pos+3])*a
     surface.z[k]*=1-a
+    if(coat)surface.z[k]+=Math.min(18,coat.height*(1.8+2.5*p.power)*map[(v|0)*n+(u|0)]/255)*a
    }
   }
  }
@@ -50,6 +56,7 @@ const Tips=(()=>{
    const p=point(pos,a,power)
    p.tip=tip
    p.r*=PenInput.size(down.input,'custom')
+   if(loadedPaint)coatPoint(p,down,loadedPaint)
    if(zone)p.zone=zone
    paint.impact(p);down.list.push(p)
   })
@@ -120,7 +127,8 @@ function selectImported(t){
   tip=doc.tips.push({name,mask,turn,spacing,flow})-1
  }
  paint.tips=doc.tips
- selectTool(5);nibSizes[activeNib]=settings[5][0]
+ if(magic)endMagic()
+ nibSizes[activeNib]=settings[5][0]
  activeNib='custom';selectedTip=tip
  settings[5][0]=nibSizes.custom??104
  selectTool(5);original(false);dialog.close();save()
