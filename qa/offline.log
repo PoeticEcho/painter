@@ -1,0 +1,45 @@
+PASS long hold, 8-drop limit, one undo, rotation, blur and cancellation rollback
+PASS direct squeeze grouped undo, redo, pointer cancel, outside release
+PASS empty and cancelled samples, mixed pigment pick, flip, undo, presets, auto mode, file validation
+PASS quiz pickup transfers the local pigment field and leaves score and progress intact
+PASS independent quiz, daily restore, saved oil paint, tapping, quarter drops, recipe file round-trip, malformed file, practice reveal
+PASS DOMContentLoaded, blocked database, manual drawing, autosave suspended, late open closed
+PASS DOMContentLoaded, timeout database, manual drawing, autosave suspended, late open closed
+PASS worker, cancel while computing, cancel preview, independent layer, outline, single undo and redo
+PASS hidden source after save, cold restore, v9 file, backup record, playback and malformed region rejection
+PASS sliced fallback, current sheet, mandatory large area warning, no-preview mode and preserved redo
+PASS legacy example Hello-Frog
+PASS legacy example Rainbow-Hill
+PASS legacy example Star-Bloom
+PASS legacy example Starlight-Picnic
+PASS mandala reset, discard preview, return, changed count, no old tile or stroke block after restart
+PASS original album pixels after replacing strokes, autosaving, restarting and discarding changes
+PASS common decision screen, back, starshower discard to black, stable album
+PASS cancel by closing, broken target keeps draft, storage failure still offers file save, discard and cancel
+PASS flatten without adding a tile and switch without IndexedDB
+PASS coalesced pen samples, responsive 800px erase, pinch rollback, pointer cancel, pending frame dropped
+PASS eraser release point, grouped undo and redo, cold restart, tap and intervening ink during replay
+PASS top Start, 12 badge, normal New, back, other, same settings, pen width, colour, archive and restart
+PASS reset warning, draft back, cancel, disk failure, archive before reset, restore old artwork
+PASS cross, tiles, gear hidden outside mode, starry black paper, style, density, cycle, size, restart, ordinary paper
+PASS all five brushes, tapered segment in rendered pixels, no final pressure spike [ 31, 51, 69, 41 ]
+PASS tapered stroke pixels after undo/redo and auto-save restart, portable file, invalid radius guard
+PASS touch pressure ignored, hand mode, mouse, default 0.5 or missing samples, pen-only lock, quick unlock
+PASS isolated pressure pad, live input classification, constant pen feedback, three response presets
+PASS rainbow arc length, redo, file round trip, invalid phase rejection, live orientation reading
+PASS matching pressure in mirrored and mandala branches
+PASS one-tap toolbox, master, mute, 25 independent levels and reset within three actions
+PASS tool routes, 24 stamps without a category step, magic, templates, save, installation, rename and photo-only entries
+PASS finger lock, two-finger pinch, stylus and palm, zoom and centre on resize, finger unlock, save indicator
+PASS eraser returns to mandala with 12 divisions, same width, sponge and selected stamp
+PASS independent snapshot, named album entry, original draft untouched, shape controls and redo, invalid shape rejected
+PASS duplicate keeps selected tool, redo, layer contents and restart, isolated from both saved versions
+PASS eleven help topics, 100 new strokes require only 100 new pack operations, rewritten branch persists
+PASS quota failure, safe retry, corrupt journal rejection and stale-tab overwrite prevention, file export remains available
+PASS toolbox destinations, Korean CSS and paint tube names
+PASS restored palette field, swapped local colours, direct return and saved paint reuse
+PASS smart region, water and oil, v10 saved undo then redo, identical pixels and elevation
+PASS picked brush on artwork, undo, file restore, redo, journal and shelf
+PASS two-colour tilt and rotation through 0 degrees, invalid pose guard, exact saved pixels
+PASS studio palette, autosave, malformed material rejection and IMPBOX2 recovery
+PASS five puzzles, 100% via tube presses, best recovery, shelf, isolated undo

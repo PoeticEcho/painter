@@ -22,7 +22,7 @@ function activate(v,silent=false){
  if(stamp||special){
   penSize=settings[5][0];settings[5][0]=stamp?stampSize:wonderSizes[v];selectTool(5)
  }
- setColor(color||lastInk);magic=v;updateSize()
+ setColor(color||lastInk);magic=v;updateSize();syncInk()
  $('play').classList.toggle('on',!!shapeNames[v]);$('axis').className=v
  if(v==='mandala'){Patterns.guide();Patterns.syncGear()}
  document.body.classList.toggle('rainbow',v==='rainbow')
@@ -39,7 +39,7 @@ function activate(v,silent=false){
  original(false)
  if(silent)return
  dialog.close()
- note(shapeNames[v]?'손을 대고 끌어서 모양을 만들어요':stamp?(stampTrail?'꾹 누르고 밀면 도장이 줄줄이 찍혀요':'원하는 곳에 톡! 오른쪽에서 크기를 바꿔요'):v?tips[v]:'그리기 도구로 돌아왔어요')
+ note(shapeNames[v]?'손을 대고 끌어서 모양을 만들어요':stamp?(stampTrail?'꾹 누르고 밀면 도장이 줄줄이 찍혀요':'원하는 곳에 톡! 막대로 크기를 바꿔요'):v?tips[v]:'그리기 도구로 돌아왔어요')
 }
 function playMenu(){Toolbox.show()}
 on('play',playMenu)
@@ -59,14 +59,32 @@ function drawPen(q,power,from){
  if(isTrail()){drawTrail(q,power,from);return}
  const p=point(q,0,power),n=magic==='mirror'?2:magic==='petals'?6:1
  if(!magic){p.nib=activeNib;p.begin=!down.list.length}
+ PenInput.segment(p,down,magic?'felt':activeNib)
+ if(!magic&&activeNib==='water'&&loadedPaint){
+  p.recipe=loadedPaint
+  const width=Pigment.params(loadedPaint).width
+  p.r=Math.min(400,p.r*width)
+  if(p.r0)p.r0=Math.min(400,p.r0*width)
+ }
+ // New marks opt in. Legacy work still replays with its original renderer.
+ if(magic==='rainbow'||!magic&&['pencil','marker','water'].includes(activeNib)){
+  p.sweep=true;p.begin=!down.list.length
+  p.power0=down.lastStrength??(down.input?.start!=null?strength(down.input.start):power)
+  down.lastStrength=power
+  if(p.recipe?.brush.split){
+   const pose=PenInput.orientation(down.input)
+   if(pose)p.pose=pose
+  }
+ }
  if(magic==='rainbow'){
+  p.spectrum=(down.distance||0)%660
   down.distance=(down.distance||0)+(from?Math.hypot(q.x-from.x,q.y-from.y):0)
   p.color=[0,2,4].map(i=>Math.round(154+101*Math.cos(tau*(down.distance/660-i/6))))
  }
 
  for(let j=0;j<n;j++){
   const b=transformPen(q,j,n),a=from?transformPen(from,j,n):b
-  const pad=p.r+5,l=Math.max(0,Math.floor(Math.min(a.x,b.x)-pad)),t=Math.max(0,Math.floor(Math.min(a.y,b.y)-pad))
+  const pad=Math.max(p.r,p.r0||0)+5,l=Math.max(0,Math.floor(Math.min(a.x,b.x)-pad)),t=Math.max(0,Math.floor(Math.min(a.y,b.y)-pad))
   const r=Math.min(paint.w,Math.ceil(Math.max(a.x,b.x)+pad)),h=Math.min(paint.h,Math.ceil(Math.max(a.y,b.y)+pad))
   if(r<=l||h<=t)continue
   const op={...p,...b,from:a}
@@ -110,15 +128,16 @@ function archive(){return Journal.archive()}
 let switching=false
 // A single confirmation protects unsaved work. It never deletes an album entry.
 function confirmDiscard(proceed,back,merge=false){
- modal(merge?'원본을 보관하지 않고 합칠까요?':'지금 그림을 버릴까요?',`<div class="miniPrompt workDecision">
+ modal(merge?'원본을 보관하지 않고 합칠까요?':'지금 그림을 버릴까요?',`<div class="miniPrompt workDecision confirmWork">
   <img id="decisionPreview" alt="지금 그리는 그림">
   <strong id="decisionTitle"></strong>
   <p>${merge?'보이는 그림만 남고 지금의 층과 편집 기록은 사라져요.':'보관하지 않은 내용은 <b>되돌릴 수 없어요.</b>'}<br>예전에 보관한 그림과 저장한 파일은 그대로 남아요.</p>
   <button id="undoDiscard">돌아가기</button>
-  <button id="discardNow" class="discardChoice">${merge?'보관하지 않고 합치기':'네, 버릴게요'}</button>
+  <button id="discardNow" class="discardChoice">${merge?'보관하지 않고 합치기':'<span aria-hidden="true">🗑️</span> 네, 버릴게요'}</button>
+  <button id="stopDiscard">취소</button>
  </div>`)
  $('decisionPreview').src=thumbnail().src;$('decisionTitle').textContent=doc.title
- on('undoDiscard',back);on('discardNow',proceed)
+ on('undoDiscard',back);on('discardNow',proceed);on('stopDiscard',()=>dialog.close())
 }
 function askBeforeSwitch(failed=false){
  // Await the same dialog so dependent actions (e.g. opening the cutout editor)
@@ -139,7 +158,7 @@ function askBeforeSwitch(failed=false){
     <strong id="decisionTitle"></strong>
     <p>${failed?'작품 파일로 저장하거나, 보관하지 않고 넘어갈 수 있어요.':'보관하면 ‘내 그림’에서 다시 열 수 있어요.'}</p>
     ${failed?'<button id="keepLocal" class="primary">작품 파일로 저장</button>':'<button class="primary" id="keepCurrent">보관하고 계속</button>'}
-    <button id="leave" class="discardChoice">버리고 계속</button>
+    <button id="leave" class="discardChoice"><span aria-hidden="true">🗑️</span> 버리고 계속</button>
     <button id="stay">취소</button>
    </div>`)
    $('decisionPreview').src=thumbnail().src;$('decisionTitle').textContent=doc.title
@@ -171,7 +190,7 @@ async function switchWork(data,actions=[],decision='ask',state=null,afterInstall
   }
   // install prepares the next bitmap off screen. Never delete the draft
   // up front. A failed decode must leave the old canvas and journal intact.
-  await install(data,actions)
+  await install(data,actions,state?.future)
   if(state)restoreDesk(state)
   if(afterInstall)afterInstall()
   await save();dialog.close()
@@ -196,16 +215,23 @@ async function openAlbum(){
  $('cover').src=thumbnail().src;$('editTitle').textContent=doc.title+' · 이름 바꾸기'
  on('duplicate',async()=>{
   const copy={...doc,uid:newID(),title:doc.title.slice(0,39)+' 사본'}
+  const desk=deskState()
+  desk.future=future.slice()
+  if(doc.tips)copy.tips=doc.tips.slice()
   delete copy.workId
-  if(await switchWork(copy,historyList.slice(),'keep'))note('사본에 이어 그려 보세요')
+  if(await switchWork(copy,historyList.slice(),'keep',desk))note('사본에 이어 그려 보세요')
  })
  try{
   const rows=await Journal.tiles()
   if(!pieces.isConnected)return
   for(let tile of rows.filter(t=>t.uid!==doc.uid).sort((a,b)=>b.time-a.time)){
    const card=document.createElement('div'),button=document.createElement('button'),img=new Image(),label=document.createElement('span'),remove=document.createElement('button')
-   img.src=tile.src;img.alt='';label.textContent=tile.title
-   button.append(img,label);if(tile.bytes){const sz=document.createElement('small');sz.textContent='약 '+prettyBytes(tile.bytes);button.append(sz)}remove.textContent='삭제';remove.setAttribute('aria-label',tile.title+' 삭제')
+   img.loading='lazy';img.decoding='async';img.src=tile.src;img.alt='';label.textContent=tile.title
+   button.append(img,label);if(tile.time||tile.bytes){
+    const sz=document.createElement('small')
+    sz.textContent=[tile.time?new Date(tile.time).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'',tile.bytes?prettyBytes(tile.bytes):''].filter(Boolean).join(' · ')
+    button.append(sz)
+   }remove.textContent='삭제';remove.setAttribute('aria-label',tile.title+' 삭제')
    card.append(button,remove);pieces.append(card)
    button.onclick=async()=>{
     button.disabled=true

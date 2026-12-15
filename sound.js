@@ -117,15 +117,15 @@ const StudioAudio=(()=>{
  }
  function create(host){
   const storageKey='impasto-audio-v1'
-  let enabled=true,level=55,volumes={},ctx,master,pending=null,seq=0,epoch=0
+  let continuous=false,enabled=true,level=55,volumes={},ctx,master,pending=null,seq=0,epoch=0
   let previewTimer
   const cache=new Map(),playing=new Set()
   try{
    const saved=JSON.parse(host.localStorage.getItem(storageKey))
-   if(saved){enabled=saved.enabled!==false;if(Number.isFinite(saved.level))level=Math.round(unit(saved.level/100)*100);if(saved.volumes&&typeof saved.volumes==='object'&&!Array.isArray(saved.volumes))volumes=saved.volumes}
+   if(saved){continuous=saved.continuous===true;enabled=saved.enabled!==false;if(Number.isFinite(saved.level))level=Math.round(unit(saved.level/100)*100);if(saved.volumes&&typeof saved.volumes==='object'&&!Array.isArray(saved.volumes))volumes=saved.volumes}
   }catch{}
   function remember(){
-   try{host.localStorage.setItem(storageKey,JSON.stringify({enabled,volumes,level}))}catch{}
+   try{host.localStorage.setItem(storageKey,JSON.stringify({enabled,volumes,level,continuous}))}catch{}
   }
  function volume(id){
   const legacy={mandala:'petals',starshower:'rainbow'}
@@ -226,6 +226,10 @@ const StudioAudio=(()=>{
    if(!enabled||!level||!volume(id))return false
    unlock()
    if(!ctx||!master)return false
+   if(opts.drag&&!continuous){
+    if(performance.now()-lastTap<165)return true
+    opts={...opts,drag:false,power:Math.min(.42,opts.power??.35)}
+   }
    if(opts.drag){
     if(ctx.state!=='running')return false
     const material=id==='pen'?(opts.nib||'felt'):id
@@ -270,11 +274,12 @@ const StudioAudio=(()=>{
    previewTimer=setTimeout(()=>play(id,{...opts,preview:true}),210)
   }
   return {unlock,stop,endStroke,play,preview,volume,releaseGesture,setLevel,
-   get level(){return level},
+   get level(){return level},get continuous(){return continuous},
+   setContinuous(value){endStroke();continuous=!!value;remember()},
    get enabled(){return enabled},
    setEnabled(value){stop();enabled=!!value;if(enabled&&!level)setLevel(55);remember();if(enabled)unlock()},
    setVolume(id,value){volumes[id]=Math.round(unit(value/100)*100);if(!volumes[id])stop();remember()},
-   reset(){stop();volumes={};setLevel(55)}
+   reset(){stop();continuous=false;volumes={};setLevel(55)}
   }
  }
  return {create,voice,render,profile,rate,basics,materials,texture,motion,example}

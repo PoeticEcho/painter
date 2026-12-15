@@ -3,8 +3,53 @@ const clamp=(n,l=0,h=1)=>Math.min(h,Math.max(l,n)),tau=Math.PI*2;
 function rng(seed){return ()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)}
 function canvas(w,h){let c=document.createElement('canvas');c.width=w;c.height=h;return c}
 const hex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16))
+// Device-native RGBA word, valid on either byte order.
+const opaqueByte=new Uint32Array(new Uint8Array([0,0,0,255]).buffer)[0]
 const pastels=['#ff9a8b','#ffcf64','#9bd5ce','#98b8ec','#c2a5dc','#fff1cc'].map(hex);
+// Cache only touched 32x32 tiles, shared by layers of one painting. A
+// winning segment recomposites against the pixels before this gesture.
+// A new gesture gets a new backdrop, so intentional glazing still works.
+const strokeTiles=new WeakMap()
+function sweepFor(sheet,begin){
+ const key=sheet.raw||sheet
+ let state=strokeTiles.get(key)
+ if(begin||!state||state.sheet!==sheet||state.buffer!==sheet.rgb){
+  const rgba=sheet.rgb
+  state={sheet,buffer:rgba,words:new Uint32Array(rgba.buffer,rgba.byteOffset,rgba.length/4),
+   stride:Math.ceil(sheet.w/32),tiles:[]}
+  strokeTiles.set(key,state)
+ }
+ return state
+}
+function useSegment(state,x,y,k,depth){
+ const slot=(y>>5)*state.stride+(x>>5),i=(y&31)*32+(x&31)
+ let tile=state.tiles[slot]
+ if(!tile)tile=state.tiles[slot]={merit:new Uint16Array(1024),base:new Uint32Array(1024),
+  relief:new Float32Array(1024),ink:new Uint8Array(1024)}
+ // 1/128 pixel precision for radii up to 400 pixels.
+ const previous=tile.merit[i],next=1+Math.floor(depth*128)
+ if(previous>=next)return false
+ const s=state.sheet
+ if(previous===0){
+  tile.base[i]=state.words[k];tile.relief[i]=s.z[k];tile.ink[i]=s.ink[k]
+ }else{
+  state.words[k]=tile.base[i];s.z[k]=tile.relief[i];s.ink[k]=tile.ink[i]
+ }
+ tile.merit[i]=next
+ return true
+}
+// Project a two-colour flat brush onto the leading half of its contact
+// patch. Roll rotates that dividing line, lean loads the downhill edge.
+function brushSide(pose,t,side,dx,dy,length){
+ const x=pose[0]+(pose[3]-pose[0])*t,y=pose[1]+(pose[4]-pose[1])*t
+ const normal=length?(y*dx-x*dy)/length:y
+ const along=length?(x*dx+y*dy)/length:x
+ const angle=pose[2]+(pose[5]-pose[2])*t+along*.78
+ return side*Math.cos(angle)+Math.sqrt(Math.max(0,1-side*side))*.76*Math.sin(angle)+.72*normal
+}
+
 class Paint {
+ endSweep(){strokeTiles.delete(this.raw||this)}
  constructor(view,w,h,raw){
   this.view=view;this.w=view.width=w;this.h=view.height=h;this.ctx=view.getContext('2d');
   this.raw=raw;this.rgb=new Uint8ClampedArray(raw.length);this.z=new Float32Array(w*h);this.ink=new Uint8Array(w*h);
@@ -293,6 +338,8 @@ class Paint {
  // only in the soft rim. A preceding live dab has already cleared its core.
  erase(p,R,preview){
   const {x,y}=p,{w,h,rgb,z,ink,base,bz,transparent}=this
+  const words=transparent?null:new Uint32Array(rgb.buffer,rgb.byteOffset,rgb.length/4)
+  const paper=transparent?null:new Uint32Array(base.buffer,base.byteOffset,base.length/4)
   const prev=preview?.previous
   if(preview)preview.previous=p
   const inner=R-1/.35-1e-6
@@ -325,7 +372,11 @@ class Paint {
    if(transparent){rgb.fill(0,4*f,4*t);z.fill(0,f,t)}
    else{
     // Base includes the paper colour and a zero coverage byte.
-    rgb.set(base.subarray(4*f,4*t),4*f);z.set(bz.subarray(f,t),f)
+    if(t-f<=48){
+     for(let i=f;i<t;i++){words[i]=paper[i];z[i]=bz[i]}
+    }else{
+     rgb.set(base.subarray(4*f,4*t),4*f);z.set(bz.subarray(f,t),f)
+    }
    }
   }
   for(let j=Math.max(0,Math.floor(y-R));j<stop;j++){
@@ -351,6 +402,7 @@ class Paint {
   if(preview&&(p.tool!==4||p.clear||p.edit||p.letter))preview.previous=null
   if(p.edit){Atelier.apply(this,p);return}
   if(p.letter){Lettering.apply(this,p.letter);return}
+  if(p.tool===6&&p.region)return FillRecord.apply(this,p)
   if(p.tool===6){this.surface(p.layer).fill(p,this);return}
   if(!this.transparent&&typeof RecentPaint!=='undefined')RecentPaint.capture(this,p)
   if(p.layer&&!this.transparent)return this.surface(p.layer).impact(p,growth,preview)
@@ -362,21 +414,43 @@ class Paint {
   let R=r*growth,H=(.5+vis*1.6)*(2+power*6)*Math.min(1,r/29),spread=(1.2-vis*.63)*splash;
   if(tool===5){
    const from=p.from||p,dx=x-from.x,dy=y-from.y,c=color||this.sample(x,y)
+   const stroke=p.sweep?sweepFor(this,p.begin):null
+   const rainbow=stroke&&p.spectrum!==undefined
+   const span=rainbow||p.pose?Math.hypot(dx,dy):0
+   const mat=p.recipe&&Pigment.params(p.recipe)
+   const split=mat&&p.recipe.brush.split
+   const pickup=split&&p.recipe.brush.pickup
+   const pair=split&&!pickup&&Pigment.pair(p.recipe.pigmentsQ4)
+   const stripes=pickup||(pair&&pair.map(i=>Pigment.rgb(Pigment.one(i))))
+   // Depletion follows path length in brush widths, independent of playback rate.
+   const limited=mat&&!mat.water&&p.recipe.brush.finite
+   const travel=limited?Math.hypot(dx,dy)/Math.max(1,r):0
+   const used=limited&&!p.begin?(this.paintTravel||0):0
+   if(limited)this.paintTravel=used+travel
    const prism=p.prism
    const pencil=p.nib==='pencil',wet=p.nib==='water',fluor=p.nib==='highlight'
    if(wet)this.flat=false
-   const narrow=fluor?2.2:p.nib==='marker'?3:1
+   const narrow=mat?.gel?1.45:fluor?2.2:p.nib==='marker'?3:1
    // Project the segment and each pixel into the tilted nib's coordinates.
    const du=narrow===1?dx:.6*dx-.8*dy,dv=narrow===1?dy:(.8*dx+.6*dy)*narrow
    const len=du*du+dv*dv,inv=1/(Math.sqrt(len)||1)
-   if(fluor||p.ribbon){
+   if(mat&&!stroke||fluor||p.ribbon){
     this.cover??=new Uint8Array(this.w*this.h)
     if(p.begin)this.cover.fill(0)
+    if(mat&&!mat.water){
+     this.ridge??=new Uint8Array(this.w*this.h)
+     if(p.begin)this.ridge.fill(0)
+    }
    }
-   const left=Math.max(0,Math.floor(Math.min(x,from.x)-r-1)),right=Math.min(this.w,Math.ceil(Math.max(x,from.x)+r+1)),top=Math.max(0,Math.floor(Math.min(y,from.y)-r-1)),bottom=Math.min(this.h,Math.ceil(Math.max(y,from.y)+r+1))
+   // Sweep a disk whose radius changes linearly. Shift the projection toward
+   // the larger end by the common tangent slope. If one cap encloses the
+   // other, the larger cap alone is the envelope. No extra dabs per sample.
+   const rStart=p.r0??r,delta=r-rStart,bound=Math.max(rStart,r)
+   const nested=delta*delta>=len,slope=delta&&!nested?delta/Math.sqrt(len-delta*delta):0
+   const left=Math.max(0,Math.floor(Math.min(x,from.x)-bound-1)),right=Math.min(this.w,Math.ceil(Math.max(x,from.x)+bound+1)),top=Math.max(0,Math.floor(Math.min(y,from.y)-bound-1)),bottom=Math.min(this.h,Math.ceil(Math.max(y,from.y)+bound+1))
    // A tilted nib is contained in a circle of radius r. Clip the scan
    // to the segment that can touch each row, including antialiasing.
-   const band=r+1,clip=Math.min(Math.abs(dx),Math.abs(dy))>Math.max(40,band*2)
+   const band=bound+1,clip=Math.min(Math.abs(dx),Math.abs(dy))>Math.max(40,band*2)
    for(let j=top;j<bottom;j++){
     let start=left,end=right
     if(clip){
@@ -388,9 +462,74 @@ class Paint {
      const k=j*this.w+i
      if(this.zones&&(!p.zone||p.zone!==this.zones[k]))continue
      const ax=i-from.x,ay=j-from.y,u=narrow===1?ax:.6*ax-.8*ay,v=narrow===1?ay:(.8*ax+.6*ay)*narrow
-     const t=len?clamp((u*du+v*dv)/len):0,d=Math.sqrt((u-du*t)**2+(v-dv*t)**2)
+     const t=delta?(nested?Number(delta>0):clamp((u*du+v*dv+Math.abs(v*du-u*dv)*slope)/len)):
+      len?clamp((u*du+v*dv)/len):0
+     const r=rStart+delta*t,d=Math.sqrt((u-du*t)**2+(v-dv*t)**2)
      let alpha=clamp(r+.5-d),height=0
      if(!alpha)continue
+     if(stroke&&!useSegment(stroke,i,j,k,r+.5-d))continue
+     const force=stroke?p.power0+(power-p.power0)*t:power
+     if(rainbow){
+      // The hue follows arc length, not the endpoint colour or event count.
+      const phase=tau*((p.spectrum+t*span)/660)
+      const a=Math.cos(phase),b=Math.sin(phase)*.8660254037844386
+      const feather=clamp((r+.5-d)/Math.max(1,Math.min(5,r*.19)))
+      alpha=feather*feather*(3-2*feather)
+      const o=k*4
+      this.rgb[o]+=(154+101*a-this.rgb[o])*alpha
+      this.rgb[o+1]+=(154+101*(b-.5*a)-this.rgb[o+1])*alpha
+      this.rgb[o+2]+=(154+101*(-b-.5*a)-this.rgb[o+2])*alpha
+      this.rgb[o+3]+=(255-this.rgb[o+3])*alpha
+      this.z[k]*=1-alpha
+      if(alpha>=.23)this.ink[k]=1
+      continue
+     }
+     if(mat){
+      // One coverage envelope per gesture keeps washes even on slow devices.
+      const {water,m,wet,gel,white}=mat
+      const load=limited?mat.load*clamp(1-(used+travel*t)/(7+32*mat.load)):mat.load
+      const v0=d/r,bits=Math.imul(k^0x39b6,0x45d9f3b),tooth=((bits^(bits>>>16))&255)/255
+      if(water){
+       const edge=wet?.14+.72*m:.06+.25*m
+       const wash=clamp((1-v0+.02+tooth*.04)/edge)
+       const rim=wet?0:.12*clamp(1-12*Math.abs(v0-.89))
+       alpha*=clamp(wash*(1-.88*m)*(.9+.12*tooth+rim+.18*white)*Math.sqrt(load))
+      }else{
+       const cross=(v*du-u*dv)*inv
+       const grain=.56+.25*Math.sin(cross*1.4)+.14*Math.cos(cross*3.2)+tooth*.05
+       const relief=gel?1+4*m:1-.88*m
+       const hair=gel?.82+.09*grain:.45+.62*grain
+       alpha*=clamp((.4+load*1.34)*(.48+.6*grain+.1*tooth)*(gel?1:1-.54*m))*Math.min(1,load*6)
+       height=(.42+.68*force)*load*relief*hair*3.3*clamp((r-d)/Math.min(9,r*.58))
+       // Do not retain a ridge from every intermediate segment cap.
+       const peak=Math.min(255,Math.round(height*alpha*14))
+       if(stroke)this.z[k]=Math.min(18,this.z[k]+peak/14)
+       else if(peak>this.ridge[k]){
+        this.z[k]=Math.min(18,this.z[k]+(peak-this.ridge[k])/14)
+        this.ridge[k]=peak
+       }
+      }
+      const next=Math.round(255*alpha)
+      if(stroke)alpha=next/255
+      else{
+       const old=this.cover[k]
+       if(next<=old)continue
+       this.cover[k]=next
+       alpha=(next-old)/(255-old)
+      }
+      if(next>=28)this.ink[k]=1
+      if(stripes){
+       const cross=len?(v*du-u*dv)*inv:v
+       const lateral=p.pose?r*brushSide(p.pose,t,cross/r,dx,dy,span):cross
+       const blend=clamp(.5+lateral/Math.max(1,r*.48)+.12*Math.sin(lateral*1.7)+.1*(tooth-.5))
+       for(let ch=0;ch<3;ch++){
+        const tint=stripes[0][ch]*(1-blend)+stripes[1][ch]*blend
+        this.rgb[4*k+ch]+=((pickup?tint:.86*tint+.14*c[ch])-this.rgb[4*k+ch])*alpha
+       }
+      }else for(let channel=0;channel<3;channel++)this.rgb[4*k+channel]+=(c[channel]-this.rgb[4*k+channel])*alpha
+      this.rgb[4*k+3]+=(255-this.rgb[4*k+3])*alpha
+      continue
+     }
      if(prism){
       // Spectral colour runs along the stroke, not along the event clock.
       const kind=prism[2],star=kind>=3,dist=d/r
@@ -435,12 +574,12 @@ class Paint {
       let bits=Math.imul(k^0x91abc,0x45d9f3b)
       bits=Math.imul(bits^(bits>>>16),0x45d9f3b)
       const tooth=(bits>>>16)/65535
-      alpha*=clamp(.42+.38*power+.68*tooth-.38*(d/r)**2)
+      alpha*=clamp(.42+.38*force+.68*tooth-.38*(d/r)**2)
      }else if(wet){
       const across=(v*du-u*dv)*inv
       const hair=.55+.24*Math.sin(across*1.65)+.19*Math.cos(across*2.7)
-      alpha*=clamp(.52+.44*power+.39*hair-1.7*Math.max(0,d/r-.76))
-      height=(.25+power)*(.26+hair)*clamp((r-d)/3)
+      alpha*=clamp(.52+.44*force+.39*hair-1.7*Math.max(0,d/r-.76))
+      height=(.25+force)*(.26+hair)*clamp((r-d)/3)
      }else if(narrow!==1)alpha*=.89
      for(let m=0;m<3;m++)this.rgb[k*4+m]+=(c[m]+(255-c[m])*sheen-this.rgb[k*4+m])*alpha
      this.rgb[k*4+3]+=(255-this.rgb[k*4+3])*alpha
@@ -528,11 +667,14 @@ class Paint {
   // With zero height the lighting factor is 1.0016. For 8-bit colour
   // this rounds to the source byte. Preserve the renderer's opaque alpha.
   if(this.flat&&!isolate&&bottom===1&&!omit&&!this.cutout&&!this.zones&&step===1){
-   for(let row=0;row<h;row++){
-    const i=((y+row)*W+x)*4
-    out.set(rgb.subarray(i,i+w*4),row*w*4)
+   // Copy colour and force display alpha in a single pass. Avoid one
+   // short-lived subarray per row of every dirty rectangle.
+   const src=new Uint32Array(rgb.buffer,rgb.byteOffset,rgb.length/4)
+   const dst=new Uint32Array(out.buffer,out.byteOffset,out.length/4)
+   for(let row=0,k=0;row<h;row++){
+    const i=(y+row)*W+x
+    for(let j=i;j<i+w;j++)dst[k++]=src[j]|opaqueByte
    }
-   for(let i=3;i<out.length;i+=4)out[i]=255
    // Flat paper needs no normal or shadow calculation. Composite visible
    // layers in their existing order, skipping fully erased pixels. Layers
    // with relief still use the same lighting and per-layer byte rounding.
@@ -546,6 +688,11 @@ class Paint {
       const alpha=data[idx+3]/255
       const u=(height[n+(i<W-1?1:0)]-height[n-(i?1:0)])*.56
       const v=(height[n+(j<this.h-1?W:0)]-height[n-(j?W:0)])*.56
+      if(!u&&!v&&height[n]<=.1){
+       const keep=1-alpha*opacity
+       for(let m=0;m<3;m++)out[k+m]=out[k+m]*keep+data[idx+m]*1.0016*opacity
+       continue
+      }
       const inv=1/Math.sqrt(1+u*u+v*v)
       const tone=.56+.64*Math.max(0,(u*.42+v*.59+.69)*inv)
       const shine=height[n]>.1?Math.pow(Math.max(0,(u*.23+v*.32+.918)*inv),38)*89:0

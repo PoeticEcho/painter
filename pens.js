@@ -8,7 +8,9 @@ const nibs={
 }
 let activeNib='pencil',family='draw',lastImpact=0
 let nibSizes=Object.fromEntries(Object.entries(nibs).map(([id,v])=>[id,v[1]]))
-function penName(){return activeNib==='custom'?(doc?.tips?.[selectedTip]?.name||'내 붓'):nibs[activeNib][0]}
+function penName(){
+ if(typeof loadedPaint!=='undefined'&&loadedPaint&&activeNib==='water')return loadedPaint.material==='watercolor'?'수채화':loadedPaint.medium.kind==='gel'?'유화 나이프':'유화붓'
+ return activeNib==='custom'?(doc?.tips?.[selectedTip]?.name||'내 붓'):nibs[activeNib][0]}
 function nibArt(id){
  if(id==='custom')id='water'
  const c=nibs[id][2],brush=id==='water',pen=id==='pencil',w=brush?6:pen?8:id==='felt'?9:12
@@ -29,7 +31,7 @@ function showFamily(i){
   $(id).classList.remove('active');$(id).setAttribute('aria-pressed','false')
  }
  $('penMenu').textContent='붓 종류 고르기'
- $('tool5').innerHTML=nibArt(activeNib)+'<span>붓 종류 ⌄</span>'
+ $('tool5').innerHTML=nibArt(activeNib)+'<span>'+(loadedPaint?penName():'붓 종류')+' ⌄</span>'
  $('tool5').title='붓 종류 · '+penName()
  $('writeTab').setAttribute('aria-pressed',draw)
  $('impactTab').setAttribute('aria-pressed',!draw)
@@ -51,6 +53,7 @@ function openBrushes(my=false){
   }
   demo.light()
   on('nib-'+id,()=>{
+   loadedPaint=null
    selectTool(5)
    nibSizes[activeNib]=settings[5][0];activeNib=id;settings[5][0]=nibSizes[id]
    selectTool(5);dialog.close();save();note(title+' · '+settings[5][0]+' px',900)
@@ -110,7 +113,7 @@ function editSize(){
   if(!typing)number.value=value
   $('oneLess').disabled=value<=low;$('oneMore').disabled=value>=cap
   $('widthEnd').textContent=cap+' px'
-  $('sizeGuide').textContent=typing&&n!==value?value+' px로 적용돼요.':'오른쪽 막대를 잡고 왼쪽으로 빼서 위아래로 움직이면 조금씩 바뀌어요.'
+  $('sizeGuide').textContent=typing&&n!==value?value+' px로 적용돼요.':'크기 막대를 잡고 캔버스 쪽으로 당겨 위아래로 움직이면 조금씩 바뀌어요.'
   bar.style.setProperty('--v',100*(value-low)/(cap-low)+'%')
   for(const step of steps)$('cap'+step).setAttribute('aria-pressed',step===cap)
  }

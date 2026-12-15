@@ -40,11 +40,11 @@ async function exercise(){
     if(i===119)stage.onpointerup(event(120))
     frame();costs.push(performance.now()-t)
    }
-   if(n)times.push([costs.reduce((a,b)=>a+b),Math.max(...costs),costs.filter(t=>t>16.67).length,pixels,historyList.at(-1).length])
+   if(n)times.push([costs.reduce((a,b)=>a+b),Math.max(...costs),costs.filter(t=>t>16.67).length,pixels,historyList.at(-1).length,costs.slice().sort((a,b)=>a-b)[56],costs.filter(t=>t>50).length])
    await Journal.flush()
   }
   const med=times[0].map((_,i)=>+times.map(v=>v[i]).sort((a,b)=>a-b)[2].toFixed(2))
-  console.log(JSON.stringify({id,size,layer,medianTotalMs:med[0],medianWorstFrameMs:med[1],overBudget:med[2],pixels:med[3],marks:med[4]}))
+  console.log(JSON.stringify({id,size,layer,medianTotalMs:med[0],medianWorstFrameMs:med[1],overBudget:med[2],pixels:med[3],marks:med[4],p95Ms:med[5],over50ms:med[6]}))
  }
 }
 const run=new Function(...Object.keys(env),scripts.join('\n;\n')+'\n;return ('+exercise.toString()+')()')

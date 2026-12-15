@@ -1,0 +1,509 @@
+#paintLab{--ink:#17213a;--salt:#edf0f7;--hot:#274de0;--sage:#174d55;--bg:#f7f8fc;--rim:#dce1ed;background:var(--bg);color:var(--ink);color-scheme:light;font:15px/1.4 system-ui,"Apple SD Gothic Neo",sans-serif;letter-spacing:-.45px;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;inset:0;margin:0;overscroll-behavior:contain;touch-action:manipulation;overflow:auto}
+#paintLab *{box-sizing:border-box;touch-action:manipulation}
+#paintLab [hidden]{display:none!important}
+#paintLab :is(input,button){font:inherit;letter-spacing:inherit;color:inherit;border:0;margin:0}
+#paintLab input[type=text]{background:white;border:1px solid var(--rim);border-radius:10px;padding:8px;min-width:0;user-select:text;-webkit-user-select:text}
+#paintLab input[type=range]{padding:0;width:100%;min-width:0;height:35px;display:block;touch-action:none;accent-color:var(--sage)}
+#paintLab button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;min-width:0;padding:8px 14px;background:var(--salt);border-radius:13px;font-weight:650;font-size:14px;cursor:pointer;transition:background .15s,transform .15s;white-space:nowrap;user-select:none}
+#paintLab button:disabled{opacity:.42;cursor:default}
+#paintLab button:enabled:hover{filter:brightness(.95)}
+#paintLab button:enabled:active{transform:scale(.97)}
+#paintLab :is(button,input):focus-visible{outline:3px solid #c9512d;outline-offset:2px}
+#paintLab button.sel{background:var(--sage);color:white}
+#paintLab button.go{background:var(--hot);color:white}
+#paintLab small{font-weight:500;color:#676960;font-size:13px;display:block;white-space:normal;line-height:1.6}
+#paintLab strong{font-weight:750}
+.pl-wrap{max-width:1150px;margin:auto;padding:0 28px calc(20px + env(safe-area-inset-bottom));padding-top:env(safe-area-inset-top)}
+.pl-head,.pl-top,.pl-actions,.pl-level,.pl-row,.pl-days,.pl-save,.pl-presets,.pl-tools,.pl-head nav{display:flex;align-items:center;gap:7px}
+.pl-head{padding:15px 0;border-bottom:1px solid var(--rim);margin-bottom:20px}
+.pl-head nav{margin:auto;gap:4px}
+#paintLab .pl-head button:not(.sel){background:transparent}
+#paintLab #pl-brand{padding:0;font:italic bold 29px Georgia,serif;letter-spacing:-1.5px;gap:12px}
+.pl-icon{display:inline-block;width:31px;height:32px;background:conic-gradient(from -60deg,#f5c04b 0 26%,#e35c3a 26% 51%,#327d6a 51% 73%,#4972ba 73%);border-radius:68% 32% 58% 42%/50% 31% 69% 50%;transform:rotate(-15deg)}
+#paintLab #pl-close{font-size:20px;width:44px;background:#ece8dc}
+.pl-top,.pl-actions,.pl-level{justify-content:space-between}
+.pl-row,.pl-days{flex-wrap:wrap}
+.pl-hero{position:relative;display:flex;align-items:center;isolation:isolate;background:linear-gradient(120deg,#eff0ff,#fff 75%);border-radius:27px;overflow:hidden;padding:clamp(22px,4vw,58px);min-height:min(41vh,410px)}
+.pl-hero h1,.pl-final h1{font-size:clamp(32px,4.2vw,58px);line-height:1.14;letter-spacing:-.066em;margin:18px 0 13px;font-weight:840}
+.pl-hero p,.pl-final p{margin:10px 0 25px;line-height:1.6}
+.pl-kicker{font:700 12px/1.4 ui-monospace,monospace;letter-spacing:1.6px;color:#344ccd}
+.pl-splash{position:absolute;right:0;width:54%;top:0;height:100%;z-index:-1;pointer-events:none}
+#pl-art{width:100%;height:100%;object-fit:contain;transform:scale(1.3) rotate(-8deg);filter:drop-shadow(3px 9px 5px #6d472d30)}
+#paintLab .pl-hero button{padding:14px 24px;font-size:16px;background:white}
+#paintLab .pl-hero button.go{background:var(--hot)}
+.pl-level{margin:18px 0}
+.pl-level strong{font-size:20px}
+.pl-games,.pl-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+#paintLab .pl-games button,#paintLab .pl-cards>div>button{position:relative;display:flex;flex-direction:column;align-items:start;padding:21px 23px;background:white;border:1px solid var(--rim);border-radius:19px;text-align:left;white-space:normal;width:100%}
+.pl-games em{font:italic 700 27px Georgia;color:#dc3158;margin-bottom:15px}
+#paintLab .pl-games button:nth-child(2) em{color:#3e619c}
+#paintLab .pl-games button:nth-child(3) em{color:#26795a}
+.pl-games strong{font-size:21px;letter-spacing:-1px}
+.pl-stats{padding:22px 0;color:#686960;text-align:center;font-size:14px}
+.pl-days span{width:16px;height:16px;border-radius:50%}
+.pl-final h1{font-size:32px}
+.pl-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:18px;margin:20px 0}
+.pl-cards>div{min-width:0;overflow-wrap:anywhere}
+#paintLab .pl-cards>div>button{padding:12px}
+.pl-cards canvas{width:100%;border-radius:10px}
+.pl-twins{display:flex;width:100%;height:94px;border-radius:11px;overflow:hidden}
+.pl-twins span{flex:1}
+.pl-cards .pl-row{margin:6px 0}
+#paintLab .pl-cards .pl-row button{flex:1;padding:6px}
+.pl-editor{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(333px,1fr);gap:22px;align-items:start}
+.pl-editor.game{margin-top:14px}
+.pl-main,.pl-side{min-width:0}
+.pl-well{position:relative;border-radius:24px;background:radial-gradient(ellipse at 45% 40%,#fff,#fffefa 62%,#f4f1ed);border:1px solid #d7deea;box-shadow:inset 0 2px 10px #436c9b0c,0 4px 18px #1b2e6410;overflow:hidden}
+#paintLab canvas:not(#pl-art){touch-action:none;display:block}
+#pl-pool{width:100%;height:auto;aspect-ratio:16/9;filter:drop-shadow(0 2px 1px #39233224) drop-shadow(2px 6px 5px #47302b25);cursor:crosshair}
+#pl-guide{position:absolute;inset:44% 0 auto;text-align:center;color:#495673;font-weight:600;pointer-events:none}
+.pl-tools{position:absolute;top:10px;left:10px;right:10px;gap:4px}
+#paintLab .pl-tools button{font-size:13px;padding:8px 12px;background:#ffffffeb;box-shadow:0 2px 6px #63553512}
+#paintLab .pl-tools button.sel{background:var(--sage)}
+#pl-quiet{margin-left:auto}
+.pl-actions{margin:12px 0;font-size:13px;color:#626456}
+#paintLab .pl-actions button{padding:7px 12px}
+.pl-tubes{display:grid;grid-template-columns:repeat(var(--tubes),1fr);gap:6px}
+.pl-tube{text-align:center;min-width:0;background:#fff;border-radius:15px;border:1px solid var(--rim);overflow:hidden}
+#paintLab .pl-tube>button{width:100%;flex-direction:column;gap:0;padding:9px 0 5px;background:none;font-size:13px;touch-action:none}
+#paintLab .pl-tube>button *{pointer-events:none}
+#paintLab .pl-paintTube{display:block;pointer-events:none;height:clamp(84px,13dvh,119px);width:auto;max-width:85%;margin:0 auto 4px;filter:drop-shadow(0 4px 3px #28142a24);transform-origin:center 7%;transition:transform .16s}
+#paintLab .press .pl-paintTube{transform:translateY(-4px) scale(.84,.98)}
+#paintLab .pl-nozzle{position:fixed;pointer-events:none;z-index:5;transform-origin:0 0;transform:rotate(-145deg);width:86px;margin:0}
+#paintLab .pl-nozzle .pl-paintTube{height:145px;max-width:none;transform:translateX(-50%);margin:0}
+.pl-tube button.filled{box-shadow:inset 0 -4px var(--pig)}
+#paintLab .pl-tube .pl-row{gap:0;border-top:1px solid var(--rim);flex-wrap:nowrap}
+#paintLab .pl-tube .pl-row button{flex:1;font-size:18px;padding:0;min-height:40px;background:white}
+.pl-side{display:grid;gap:10px;background:white;border:1px solid var(--rim);border-radius:22px;padding:17px}
+.pl-compare{display:flex;gap:0;overflow:hidden;border-radius:13px;background:var(--bg)}
+.pl-compare>div{flex:1;text-align:center;min-width:0}
+.pl-compare>div>span{display:block;font-size:13px;font-weight:700;color:#5a5c50;padding:6px}
+.pl-compare>div>div{height:clamp(100px,18vh,230px);box-shadow:inset 0 0 0 1px #0000000a}
+.free .pl-compare>div>div{height:50px}
+#pl-recipe{flex:2;display:flex;flex-direction:column;justify-content:center;align-items:start;text-align:left;padding:10px;overflow-wrap:anywhere}
+#paintLab .pl-side .pl-row{flex-wrap:nowrap}
+#paintLab .pl-side button{padding:7px 9px;flex:1}
+.pl-save{display:grid;grid-template-columns:1fr auto auto}
+#paintLab .pl-presets button,#paintLab .pl-paper button{background:transparent;color:var(--sage);min-height:36px;font-size:13px}
+.pl-presets{gap:4px;background:#f4f4ed;border-radius:10px}
+.pl-range{display:grid;grid-template-columns:132px 1fr;align-items:center;font-size:13px;font-weight:650}
+.pl-paper{border:1px solid #ded9c9;border-radius:12px;overflow:hidden}
+.pl-paper canvas{width:100%;cursor:crosshair}
+#pl-info{text-align:center}
+#pl-match{font-size:38px;font-weight:800;letter-spacing:-1.6px}
+.pl-meter{height:8px;border-radius:5px;background:linear-gradient(90deg,#f4eee2 95%,#dbb992 95% 95.5%,#f4eee2 95.5% 99%,#78948b 99%)}
+.pl-meter span{display:block;height:100%;background:linear-gradient(90deg,#3a5de8,#7136dd);transition:width .2s;border-radius:5px}
+#pl-flag{color:#805943;font-weight:700}
+#pl-flag.success{color:#247348}
+#pl-clue{margin:4px 0;min-height:22px;font-size:14px;color:var(--sage)}
+#paintLab #pl-toMix{background:var(--sage);color:white}
+#pl-notice:not(:empty){position:fixed;bottom:25px;left:50%;transform:translateX(-50%);padding:14px 21px;background:#202921;color:white;border-radius:18px;z-index:10;pointer-events:none;width:max-content;max-width:90%}
+
+/* Size the workspace from the visible viewport, including notched screens. */
+#paintLab{--pad:clamp(7px,1.85vw,28px);--g:clamp(5px,1.22dvh,14px);--btn:clamp(34px,5.8dvh,48px);height:100%;height:100dvh}
+#paintLab .pl-wrap{display:flex;flex-direction:column;max-width:1360px;height:100%;min-height:0;gap:var(--g);padding:max(var(--g),env(safe-area-inset-top)) max(var(--pad),env(safe-area-inset-right)) max(var(--g),env(safe-area-inset-bottom)) max(var(--pad),env(safe-area-inset-left))}
+#paintLab button{min-height:var(--btn);padding:4px clamp(7px,1.1vw,16px);border-radius:11px}
+.pl-head{padding:0 0 var(--g);margin:0;flex:none}
+.pl-row{flex-wrap:nowrap}
+#paintLab #pl-popup{color:var(--ink);background:white;border:1px solid var(--rim);padding:16px;border-radius:21px;max-width:min(94vw,420px);width:100%;height:auto;max-height:96dvh;margin:auto;inset:0;box-shadow:0 8px 36px #10234920}
+#pl-popup::backdrop{background:#12233b50}
+#pl-popup[open]{display:grid;gap:10px}
+#paintLab #pl-popup button{flex:1}
+#paintLab #pl-popup #pl-dismiss{flex:none}
+.pl-days{display:grid;grid-template-columns:1fr 1fr}
+#paintLab .pl-days button{font-size:13px;padding:3px}
+.pl-hero{flex:1;min-height:0;padding:0 4%;border:1px solid #e2e7f5}
+.pl-hero h1{font-size:clamp(27px,min(4.9vw,6.1dvh),68px);margin:1.2dvh 0}
+.pl-hero p{margin:1dvh 0 2dvh;font-weight:570}
+#paintLab .pl-hero button{padding:5px clamp(9px,1.7vw,22px);font-size:clamp(13px,1.45vw,17px)}
+.pl-level,.pl-filter,.pl-choices,.pl-stats,.pl-strip,.pl-tabs{display:flex;align-items:center;gap:var(--g)}
+.pl-choices,.pl-stats{justify-content:space-between}
+.pl-choices{margin:var(--g) 0}
+.pl-level,.pl-filter{margin:0}
+.pl-level strong,.pl-filter span{font-size:15px;font-weight:750}
+.pl-stats{padding:0;justify-content:center;color:#56647a}
+.pl-games{gap:var(--g);grid-template-columns:repeat(3,minmax(0,1fr))}
+#paintLab .pl-games button{display:grid;grid-template-columns:auto 1fr;align-items:center;justify-items:start;gap:2px 1.5vw;padding:clamp(9px,2.8dvh,33px) 1.65vw}
+.pl-games em{grid-row:1/3;margin:0;font-size:clamp(21px,2.5vw,37px)}
+.pl-games strong{font-size:clamp(15px,1.6vw,22px)}
+#paintLab .pl-games small{line-height:1.35}
+.pl-editor{flex:1;min-height:0;grid-template-columns:minmax(0,1fr) clamp(282px,31vw,410px);gap:var(--pad);align-items:stretch}
+.pl-editor.game{margin:0}
+.pl-main{min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto auto;grid-template-columns:auto 1fr;gap:var(--g) 4px;grid-template-areas:'well well' 'tools actions' 'tubes tubes'}
+.pl-well{min-height:0;min-width:0;grid-area:well}
+#pl-pool{width:100%;height:100%;aspect-ratio:auto}
+#pl-guide{inset:50% 4% auto;transform:translateY(-50%);font-size:clamp(12px,1.7vw,17px)}
+#pl-clue{position:absolute;bottom:5%;left:50%;width:max-content;max-width:94%;padding:6px 10px;margin:0;transform:translateX(-50%);background:#162943ee;color:white;pointer-events:none;border-radius:12px;text-align:center;line-height:1.3;font-size:13px}
+#pl-clue:empty{display:none}
+.pl-tools,.pl-actions{position:static;margin:0;gap:4px;min-width:0}
+.pl-tools{grid-area:tools}
+.pl-actions{grid-area:actions;flex-direction:row-reverse}
+.pl-actions .pl-row{gap:4px}
+#pl-total{flex:1;text-align:center;font-weight:650;white-space:nowrap}
+#paintLab :is(.pl-tools,.pl-actions) button{padding:4px clamp(6px,.83vw,12px);font-size:13px}
+#paintLab :is(#pl-undo,#pl-redo){font-size:19px;padding:0;width:var(--btn)}
+.pl-tubes{grid-area:tubes;gap:clamp(3px,.6vw,9px);grid-template-columns:repeat(var(--tubes),minmax(0,1fr))}
+#paintLab .pl-tube>button{padding:4px 0 6px;-webkit-touch-callout:none;-webkit-user-select:none}
+#paintLab .pl-tube .pl-paintTube{height:clamp(46px,12.5dvh,139px);margin-bottom:3px}
+#paintLab .pl-tube .pl-row button{min-height:var(--btn);border-radius:0}
+#paintLab .pl-tube .pl-row button+button{border-left:1px solid var(--rim)}
+.pl-tube strong{font-variant-numeric:tabular-nums;color:#234394}
+.pl-side{min-height:0;gap:var(--g);padding:clamp(8px,1.3vw,20px)}
+.game .pl-side{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) 7px auto auto auto auto;grid-template-areas:'round' 'pair' 'meter' 'score' 'best' 'buttons' 'draw'}
+.pl-round{grid-area:round;font-weight:650;color:#4d5d78;font-size:14px}
+.pl-round strong{font-variant-numeric:tabular-nums;color:var(--hot)}
+.game .pl-compare{grid-area:pair;min-height:0}
+.game .pl-compare>div{display:flex;flex-direction:column}
+.game .pl-compare>div>div{height:auto;flex:1}
+.game .pl-meter{grid-area:meter;height:100%}
+.game .pl-side>.pl-top{grid-area:score}
+#pl-match{font-size:clamp(28px,5.7dvh,58px);line-height:1.1;letter-spacing:-1px}
+.game .pl-row:has(#pl-best){grid-area:best}
+.game .pl-row:has(#pl-hint){grid-area:buttons}
+#paintLab #pl-toMix{grid-area:draw}
+#paintLab .pl-side button{min-height:var(--btn);padding:3px 6px}
+#paintLab #pl-next{flex:1.48}
+.pl-tabs{display:none}
+.free .pl-side{grid-template-rows:auto auto auto auto auto minmax(0,1fr) auto auto auto auto;gap:clamp(4px,1dvh,12px)}
+.free .pl-compare{min-height:58px}
+#pl-recipe{padding:3px 8px}
+#paintLab #pl-recipe small{font-size:12px;line-height:1.25}
+.pl-paper{display:grid;grid-template-rows:minmax(0,1fr) auto}
+.pl-paper canvas{height:100%;min-height:0}
+#paintLab .free :is(.pl-presets,.pl-paper) button{min-height:32px}
+#paintLab .free input[type=text]{padding:4px}
+.pl-save{grid-template-columns:minmax(0,1fr) auto auto}
+.pl-final{display:flex;flex-direction:column;flex:1;min-height:0;gap:var(--g);width:min(100%,970px);margin:0 auto;justify-content:center}
+.pl-final h1{margin:0;font-size:clamp(19px,3.1vw,38px)}
+.pl-final>.pl-row{justify-content:center}
+.pl-strip{justify-content:center}
+.pl-strip span{width:clamp(20px,6vw,60px);height:24px;border-radius:7px;box-shadow:inset 0 0 0 1px #0001}
+.pl-report,.pl-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--g);margin:0;min-height:0;flex:1;max-height:52dvh}
+.pl-report{padding:var(--pad);background:white;border-radius:20px;align-items:center}
+.pl-report>div:last-child{display:grid;gap:var(--g)}
+.pl-report strong{font-size:clamp(16px,2vw,25px)}
+.pl-twins{height:100%;min-height:0}
+.pl-twins span{padding:9px;text-align:center}
+.pl-twins b{display:inline-block;border-radius:10px;padding:4px 8px;background:white;font-size:12px}
+.pl-cards>div{min-height:0;display:flex;flex-direction:column}
+#paintLab .pl-cards>div>button{padding:var(--g);min-height:0;flex:1;justify-content:center}
+.pl-cards canvas{min-height:0;object-fit:contain}
+.pl-cards strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;flex:none}
+.pl-cards .pl-row{margin:var(--g) 0 0}
+@media(min-aspect-ratio:10001/10000) and (min-width:560px){
+ .pl-left .pl-editor{grid-template-columns:clamp(282px,31vw,410px) minmax(0,1fr)}
+ .pl-left .pl-side{order:-1}
+}
+@media(max-width:1000px){
+ #paintLab{--pad:10px}
+ .pl-choices{flex-direction:column;align-items:stretch;margin:0}
+ .pl-level,.pl-filter{justify-content:space-between}
+ .pl-level .pl-row,.pl-filter{gap:4px}
+ .pl-level .pl-row{flex:1}
+ .pl-level strong,.pl-filter span{width:65px;font-size:14px}
+ .pl-filter span{margin-right:calc(var(--g) - 4px)}
+ .pl-level button,.pl-filter button{flex:1}
+ .pl-games{gap:6px}
+ #paintLab .pl-games button{padding:2dvh 1.3vw;gap:2px 9px}
+ .pl-main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto auto;grid-template-areas:'well' 'tools' 'actions' 'tubes'}
+ .pl-tools button{flex:1}
+ .pl-actions{flex-direction:row}
+ #pl-total{text-align:right}
+ #paintLab .pl-side button{font-size:13px}
+ .pl-head{gap:3px}
+ .pl-head nav{gap:2px}
+ #paintLab #pl-brand{font-size:23px;gap:5px}
+ .pl-icon{width:23px;height:24px}
+ .pl-tube strong{display:block}
+ #paintLab .pl-tube>button{font-size:12px}
+}
+@media(max-width:700px){
+ #paintLab{--pad:7px}
+ #paintLab #pl-brand{font-size:0;gap:0}
+ #paintLab .pl-head button{padding:4px 6px;font-size:13px}
+ #paintLab #pl-close{width:32px;font-size:16px}
+ .pl-stats{font-size:12px}
+ .pl-round{font-size:12px}
+ #paintLab .pl-row{gap:4px}
+ #paintLab .pl-tube .pl-row{gap:0}
+ #paintLab .pl-side button,#paintLab .pl-choices button,#paintLab .pl-stats button{font-size:12px;padding:3px 4px}
+ .pl-level strong,.pl-filter span{width:46px;font-size:13px}
+ #paintLab .pl-games small{font-size:12px}
+ .pl-hero h1{font-size:clamp(23px,4.5dvh,35px)}
+ .pl-hero p{font-size:13px}
+ .pl-kicker{font-size:10px}
+ #paintLab .pl-games button{padding:1.6dvh 12px}
+}
+@media(max-width:559px),(max-aspect-ratio:1/1){
+ .pl-editor.game{grid-template-columns:minmax(0,1fr);grid-template-rows:clamp(162px,26dvh,300px) minmax(0,1fr)}
+ .game .pl-side{order:-1;grid-template-columns:1.12fr 1fr;grid-template-rows:auto minmax(0,1fr) 5px auto auto;grid-template-areas:'round round' 'pair score' 'pair meter' 'pair best' 'buttons draw';gap:clamp(4px,.8dvh,10px) 7px;padding:clamp(6px,1dvh,12px)}
+ .game .pl-side>.pl-top{flex-direction:column;align-items:center;justify-content:center;gap:0}
+ #pl-match{font-size:clamp(22px,4.2dvh,46px)}
+ #pl-flag{font-size:12px}
+ .pl-compare>div>span{padding:3px;font-size:12px}
+ #paintLab .game .pl-side button{min-height:clamp(31px,5dvh,46px);padding-inline:2px}
+ .game .pl-row:has(#pl-best){flex-wrap:nowrap}
+ .pl-main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto auto;grid-template-areas:'well' 'tools' 'actions' 'tubes'}
+ .pl-tools button{flex:1}
+ .pl-actions{flex-direction:row}
+ #pl-total{text-align:right}
+ .pl-hero{padding:0 4%}
+ .pl-splash{right:-6%}
+ .pl-games{grid-template-columns:1fr}
+ #paintLab .pl-games button{grid-template-columns:45px 1fr;padding:clamp(7px,1.5dvh,20px) 4vw}
+ .pl-games strong{font-size:17px}
+ .pl-report,.pl-cards{grid-template-columns:1fr;grid-template-rows:1fr 1fr;max-height:none}
+ .pl-report{grid-template-rows:minmax(0,1fr) auto;padding:12px}
+ .pl-final>.pl-top{font-size:12px}
+ .pl-report .pl-row button,.pl-final>.pl-row button{flex:1}
+ .pl-cards>div:only-child{grid-row:1/-1}
+}
+@media(max-width:559px){
+ #paintLab{--btn:clamp(31px,5dvh,44px);--g:clamp(4px,.9dvh,9px)}
+ .pl-tubes{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+ #paintLab .pl-tube>button{flex-direction:row;gap:2px;padding:3px 0 4px;font-size:11px}
+ #paintLab .pl-tube .pl-paintTube{height:clamp(37px,7.2dvh,73px);max-width:42%;margin:0}
+ .pl-tube>button>span{min-width:4ch}
+ .pl-splash{right:-12%;width:60%}
+ .pl-hero p{margin:1dvh 0}
+ .pl-hero h1{font-size:clamp(22px,7vw,33px)}
+ #paintLab .pl-hero button{padding:4px 8px}
+ #paintLab .pl-games button{padding:clamp(7px,1.5dvh,19px) 3vw}
+ #paintLab .pl-strip button{padding:3px 6px}
+ #paintLab .pl-final button{font-size:13px;padding:4px 6px}
+}
+@media(max-height:660px){
+ #paintLab{--g:5px;--btn:32px}
+ #paintLab .pl-head button{padding-block:2px}
+ #paintLab .pl-games small{display:none}
+ .pl-games em{grid-row:1}
+ .pl-hero h1{font-size:clamp(19px,4.6dvh,29px);margin:5px 0}
+ .pl-hero p{margin:6px 0}
+ .pl-hero{border-radius:16px}
+ #paintLab .pl-games button{padding-block:6px}
+ .pl-final .pl-top{font-size:12px}
+ #paintLab .pl-final small{line-height:1.25;font-size:11px}
+ .pl-report{padding:7px}
+ .pl-round{font-size:12px}
+ .pl-side{padding:7px;gap:5px}
+ #paintLab .pl-tube .pl-row button{min-height:30px}
+ #paintLab #pl-popup{padding:10px;gap:6px}
+ #paintLab #pl-popup small{font-size:12px;line-height:1.25}
+}
+@media(min-width:560px) and (min-aspect-ratio:10001/10000) and (max-width:900px), (min-width:560px) and (max-height:520px){
+ #paintLab{--pad:6px;--g:4px;--btn:31px}
+ .pl-editor.game{grid-template-columns:minmax(0,1fr) clamp(203px,33vw,300px)}
+ .pl-left .pl-editor.game{grid-template-columns:clamp(203px,33vw,300px) minmax(0,1fr)}
+ .game .pl-side{grid-template-rows:auto minmax(0,1fr) 5px auto auto auto auto;padding:6px;gap:4px}
+ #paintLab .game .pl-side button{min-height:31px;padding:2px;font-size:12px}
+ #pl-match{font-size:24px}
+ #pl-flag,.pl-round{font-size:12px}
+ .pl-compare>div>span{font-size:12px;padding:2px}
+ #paintLab .pl-tube>button{font-size:11px;padding:1px 0 3px}
+ #paintLab .pl-tube .pl-paintTube{height:clamp(35px,10dvh,82px);margin:0}
+ .pl-tube strong{display:inline}
+ #paintLab .pl-tube .pl-row button{min-height:28px}
+ .pl-tubes{gap:3px}
+ .pl-main{grid-template-columns:auto 1fr;grid-template-rows:minmax(0,1fr) auto auto;grid-template-areas:'well well' 'tools actions' 'tubes tubes'}
+ #paintLab :is(.pl-tools,.pl-actions) button{font-size:12px;padding:2px 5px}
+ #paintLab :is(#pl-undo,#pl-redo){font-size:16px;width:28px}
+ #pl-total{font-size:11px}
+ .pl-actions{flex-direction:row-reverse}
+ #paintLab .pl-final button{font-size:12px;padding:3px 5px}
+ .pl-final h1{font-size:18px}
+}
+@media(min-width:560px) and (max-height:520px){
+ #paintLab .pl-head button{font-size:12px}
+ #paintLab #pl-brand{font-size:20px}
+ .pl-choices{display:grid;grid-template-columns:1fr 1fr;margin:0}
+ .pl-level strong,.pl-filter span{width:auto;font-size:12px}
+ #paintLab .pl-choices button{font-size:11px;padding:2px}
+ .pl-hero h1 br{display:none}
+ .pl-hero h1{font-size:24px;margin:0}
+ .pl-hero p{font-size:12px}
+ .pl-kicker{display:none}
+ .pl-hero .pl-row{margin-top:3px}
+ .pl-games em{font-size:19px}
+ #paintLab .pl-games button{padding:4px 10px}
+ .pl-cards,.pl-report{max-height:none}
+ #paintLab .pl-cards small{line-height:1.14}
+ .pl-stats{font-size:12px}
+}
+@media(max-height:600px), (max-width:899px), (max-aspect-ratio:1/1){
+ .pl-tabs{display:flex}
+ .pl-tabs button{flex:1}
+ .pl-editor.free{display:flex;flex-direction:column;gap:0}
+ .free>.pl-main,.free>.pl-side{flex:1}
+ .free.pl-material .pl-main,.free:not(.pl-material) .pl-side{display:none}
+ .free .pl-side{width:min(100%,590px);margin:auto;gap:5px}
+ #paintLab .free .pl-compare{min-height:47px}
+ #paintLab .pl-range input{height:27px}
+}
+@media(max-height:520px) and (min-width:560px){
+ .free .pl-side{display:grid;grid-template-columns:1fr 1fr;width:100%;grid-template-rows:repeat(6,minmax(0,1fr));grid-auto-flow:column;gap:4px 10px}
+ .free .pl-paper{grid-row:1/4;grid-column:2}
+ #paintLab .free .pl-compare{grid-row:span 2}
+ #paintLab .free :is(button,.pl-presets button,.pl-paper button){min-height:28px;font-size:12px;padding:2px 3px}
+ #paintLab .free #pl-info{display:none}
+ #paintLab .free .pl-range input{height:21px}
+ #paintLab .free .pl-range{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){#paintLab *{transition:none!important}}
+
+@media(max-width:700px) and (min-height:521px){#pl-brand .pl-word{display:none}}
+@media(min-width:560px) and (min-aspect-ratio:10001/10000) and (max-width:900px), (min-width:560px) and (max-height:520px){
+ #paintLab .pl-tools button{flex:none}
+ #paintLab .pl-tools{gap:2px}
+}
+
+#paintLab #pl-brand{padding-inline:3px}
+#paintLab .pl-paper button.sel{background:var(--sage);color:white}
+#paintLab .pl-paper button{padding:3px 2px;font-size:12px}
+#paintLab .pl-paper .pl-row{gap:2px}
+#paintLab .pl-tube button:focus-visible{outline-offset:-3px}
+#paintLab .pl-tube button{font-variant-numeric:tabular-nums}
+#paintLab .pl-tube button strong{margin-left:2px}
+@media(max-width:365px){
+ #paintLab .pl-head button{padding-inline:4px}
+ #paintLab .pl-hero button{font-size:12px}
+ #paintLab .pl-side #pl-best{flex:1.5}
+ .pl-kicker{letter-spacing:1px}
+}
+@media(min-width:560px) and (max-width:720px) and (orientation:landscape){
+ #paintLab .game .pl-tube strong{display:block}
+ #paintLab .game .pl-tube .pl-paintTube{height:32px}
+ #paintLab .game .pl-tools button{padding-inline:4px}
+}
+@media(min-width:900px) and (max-height:680px){
+ #paintLab .free .pl-side{gap:4px}
+ #paintLab .free .pl-side button{min-height:31px}
+ #paintLab .free .pl-side input[type=range]{height:27px}
+}
+
+/* Short browser windows, including mobile toolbars and split view. */
+.free .pl-compare>div>div{height:auto;flex:1}
+.free .pl-compare>div:first-child{display:flex;flex-direction:column}
+@media(max-width:559px) and (max-height:620px){
+ #paintLab{--g:4px;--btn:30px}
+ .pl-editor.game{grid-template-rows:133px minmax(0,1fr);gap:4px}
+ .game .pl-side{gap:3px 5px;padding:4px 6px}
+ #paintLab .game .pl-side button{min-height:28px}
+ .game .pl-round{font-size:11px}
+ .game #pl-match{font-size:21px}
+ .game #pl-flag{font-size:11px}
+ #paintLab .pl-tube .pl-paintTube{height:34px}
+ #paintLab .pl-tube .pl-row button{min-height:28px}
+ #paintLab .pl-tube>button{padding-block:1px 3px}
+ #paintLab .pl-main{gap:4px}
+ .pl-well{border-radius:16px}
+ #paintLab .free .pl-side{gap:3px;padding:5px}
+ #paintLab .free .pl-side button{min-height:28px}
+ #paintLab .free input[type=range]{height:24px}
+ #paintLab #pl-info{font-size:11px}
+}
+@media(max-height:550px) and (max-width:559px){
+ #paintLab #pl-info{display:none}
+ #paintLab .pl-games button{padding-block:3px}
+ #paintLab .pl-hero h1{margin:0;font-size:20px}
+ #paintLab .pl-kicker{display:none}
+ .pl-hero p{font-size:12px}
+}
+@media(max-height:355px) and (min-width:560px){
+ #paintLab .free .pl-compare small{line-height:1.1;font-size:11px}
+ #paintLab .free .pl-compare strong{font-size:13px}
+ #paintLab .free .pl-compare>div>span{padding:1px}
+ #paintLab #pl-recipe{padding:2px 5px}
+ #paintLab .free .pl-side{gap:3px 8px;padding:4px}
+ #paintLab .pl-hero h1{font-size:20px}
+}
+
+/* Point sampling uses the palette's existing space. */
+#paintLab #pl-pick,#paintLab #pl-repick{background:#e3eaff;color:#2345b6}
+#paintLab #pl-repick{align-self:center;font-size:12px;flex:none;padding-inline:7px;margin-right:4px;flex-direction:column;gap:2px}
+.pl-patches{display:flex;border-radius:5px;overflow:hidden;border:1px solid #0001}
+.pl-patches span{width:23px;height:11px}
+#paintLab .pl-tools{gap:3px}
+#paintLab .pl-tools button{padding-inline:clamp(4px,.64vw,10px)}
+#paintLab .pl-editor.pl-picking .pl-main{
+ grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto clamp(100px,18dvh,196px);
+ grid-template-areas:'well' 'picker' 'deck'}
+#paintLab .pl-picking :is(.pl-tools,.pl-tubes,.pl-actions){display:none}
+#paintLab .pl-picking .pl-side{opacity:.67}
+#paintLab .pl-picking #pl-pool{cursor:crosshair;outline-offset:-4px}
+#paintLab #pl-pool:focus-visible{outline:2px solid #3856e1}
+#pl-pickBar,#pl-pickDeck,.pl-samples,.pl-commit{display:flex;align-items:center;gap:6px}
+#pl-pickBar{grid-area:picker;justify-content:space-between;padding-left:5px}
+#pl-pickHint{font-weight:700;font-size:clamp(12px,1.3vw,16px);color:#2140a1}
+#pl-pickDeck{grid-area:deck;background:white;border:1px solid var(--rim);border-radius:16px;padding:8px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:4px 10px;min-width:0}
+#pl-streak{grid-area:1/2/3/3;width:100%;height:100%;min-height:0;min-width:0;object-fit:contain;border-radius:10px;background:#fff}
+.pl-samples{grid-area:1/1;justify-content:center}
+.pl-commit{grid-area:2/1}
+#paintLab .pl-samples button,#paintLab .pl-commit button{flex:1;font-size:13px;padding:4px 6px}
+#paintLab .pl-samples button{font:600 13px/1.2 ui-monospace,monospace;background:#f7f8fc}
+#paintLab .pl-samples .pl-active{box-shadow:inset 0 0 0 2px #3159d5}
+#paintLab #pl-flip{flex:none;width:36px;font-size:20px}
+.pl-samples button span{width:22px;height:22px;box-shadow:inset 0 0 0 1px #19233e1a;border-radius:50%;flex-shrink:0}
+.pl-pin,#pl-aim{pointer-events:none;position:absolute;z-index:1;transform:translate(-50%,-50%);border-radius:50%;border:3px solid white;box-shadow:0 0 0 1px #182345ad,0 3px 8px #16213648;width:26px;height:26px;text-align:center;font:bold 14px/20px system-ui;color:white;text-shadow:0 1px 2px #000,1px 0 2px #000,-1px 0 2px #000}
+#pl-aim{width:32px;height:32px;z-index:2}
+@media(max-width:1000px){
+ #paintLab .pl-tools button{font-size:12px}
+ #paintLab .pl-tools button:is(#pl-pick,#pl-even){flex:1.48}
+ #paintLab .pl-tools button#pl-hand{flex:.54}
+ #paintLab .pl-samples button{font-size:11px;padding:2px;gap:3px}
+ .pl-samples{gap:3px}.pl-samples button span{width:16px;height:16px}
+}
+@media(max-width:620px) and (min-height:521px), (max-width:720px) and (orientation:portrait){
+ #paintLab .pl-editor.pl-picking .pl-main{grid-template-rows:minmax(0,1fr) auto clamp(116px,23dvh,205px)}
+ #pl-pickDeck{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:3px;padding:5px}
+ #pl-streak{grid-area:2/1}
+ .pl-commit{grid-area:3/1}
+ #paintLab .pl-samples button{font-size:13px}
+ .pl-samples button span{width:21px;height:21px}
+}
+@media(min-width:560px) and (max-width:900px) and (orientation:landscape),(min-width:560px) and (max-height:520px){
+ #paintLab .pl-tools button,#paintLab .pl-tools button:is(#pl-pick,#pl-even,#pl-hand){flex:none;font-size:11px;padding:2px 4px}
+ #paintLab .pl-actions button{padding:2px 4px}
+ #paintLab .pl-editor.pl-picking .pl-main{grid-template-rows:minmax(0,1fr) auto clamp(77px,23dvh,110px)}
+ #pl-pickDeck{grid-template-columns:minmax(220px,1.45fr) minmax(0,1fr);padding:4px;gap:3px}
+ #paintLab #pl-pickDeck button{min-height:29px}
+ #paintLab #pl-repick{min-height:28px;padding:2px 4px;font-size:11px}
+ #paintLab #pl-pickHint{font-size:12px}
+ #paintLab .pl-commit button{font-size:12px}
+ #paintLab #pl-flip{width:30px}
+}
+@media(min-width:560px) and (max-width:665px) and (orientation:landscape){
+ #paintLab .pl-tools button,#paintLab .pl-tools button:is(#pl-pick,#pl-even,#pl-hand){padding-inline:3px}
+ #paintLab .game .pl-actions{gap:1px}
+ #paintLab .game .pl-actions .pl-row{gap:1px}
+ #paintLab .game .pl-actions :is(#pl-redo,#pl-undo){width:24px}
+ #paintLab .game #pl-total{font-size:10px}
+}
+@media(max-width:559px){
+ #paintLab .pl-tools button{padding:3px 1px}
+ #paintLab .pl-compare #pl-recipe{padding:2px 5px}
+ #paintLab #pl-recipe strong{font-size:13px}
+ #paintLab #pl-recipe small{font-size:11px}
+}
+
+#paintLab .pl-picking #pl-clue{display:none}
+#pl-pickDeck:has(#pl-streak[hidden])::after{content:"시험 획";grid-area:1/2/3/3;place-self:stretch;display:grid;place-items:center;border:1px dashed #d3d9e9;border-radius:10px;color:#687390;font-size:12px}
+@media(max-width:620px) and (min-height:521px), (max-width:720px) and (orientation:portrait){
+ #pl-pickDeck:has(#pl-streak[hidden])::after{grid-area:2/1}
+}
+@media(max-height:340px){
+ #paintLab #pl-popup small{font-size:11px}
+}
+
+#paintLab .game .pl-compare>div>span{white-space:nowrap;padding-inline:1px;letter-spacing:-.6px}
+#paintLab .pl-samples button{font-family:inherit;white-space:nowrap}
+#paintLab .pl-samples button span{flex:none}
+#paintLab #pl-recipe strong{overflow-wrap:anywhere}
+@media(max-width:450px){
+ #paintLab .game .pl-compare>div>span{font-size:clamp(10px,2.7vw,12px)}
+ #paintLab #pl-recipe strong{font-size:12px}
+}
+@media(max-height:400px){
+ #paintLab .game .pl-compare>div>span{font-size:11px}
+ #paintLab #pl-recipe strong{font-size:12px}
+}
+

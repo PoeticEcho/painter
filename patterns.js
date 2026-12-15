@@ -72,7 +72,7 @@ const Patterns=(()=>{
  function mandala(o,op,a,b,stroke,emit){
   const w=paint.w,h=paint.h,dist=Math.hypot(b.x-a.x,b.y-a.y)
   let length=stroke.travelled||0
-  const period=Math.max(10,op.r*(o.stroke==='dot'?3.1:8))
+  const period=Math.max(10,(stroke.patternRadius??op.r)*(o.stroke==='dot'?3.1:8))
   function pair(t0,t1){
    const start=copies(o,a.x+(b.x-a.x)*t0,a.y+(b.y-a.y)*t0,w,h)
    const end=copies(o,a.x+(b.x-a.x)*t1,a.y+(b.y-a.y)*t1,w,h)
@@ -80,6 +80,10 @@ const Patterns=(()=>{
    for(let j=0;j<end.length;j++){
     const [x,y]=end[j],[u,v]=start[j]
     const p={...op,x,y,from:{x:u,y:v}}
+    if(op.r0!==undefined){
+     p.r0=op.r0+(op.r-op.r0)*t0
+     p.r=op.r0+(op.r-op.r0)*t1
+    }
     if(o.spectrum)p.color=hue((length+t0*dist)*.52%360)
     if(source){
      const [sx,sy]=source[j].map(Math.floor)
@@ -124,13 +128,17 @@ const Patterns=(()=>{
   const p=point(q,0,power),w=paint.w,h=paint.h
   p.color=p.color||paint.sample(q.x,q.y)
   const emit=op=>{
-   const a=op.from||op,pad=op.r+5
+   const a=op.from||op,pad=Math.max(op.r,op.r0||0)+5
    if(down.list.length>=24000||Math.min(a.x,op.x)-pad>=w||Math.min(a.y,op.y)-pad>=h||
     Math.max(a.x,op.x)+pad<0||Math.max(a.y,op.y)+pad<0)return
    paint.impact(op);down.list.push(op);paint.lightLine(a,op,pad)
   }
   if(magic==='starshower')shower(doc.starSky||skyDefault,p,from||q,q,down,emit)
-  else mandala(doc.rosette||defaults,p,from||q,q,down,emit)
+  else {
+   down.patternRadius=p.r
+   PenInput.segment(p,down,'felt')
+   mandala(doc.rosette||defaults,p,from||q,q,down,emit)
+  }
  }
  function skyPreview(c,o){
   const w=c.width=720,h=c.height=374
@@ -249,14 +257,14 @@ const Patterns=(()=>{
   if(mode!=='mandala'&&mode!=='starshower')return gallery()
   const sky=mode==='starshower',o={...(sky?doc.starSky:doc.rosette)}
   const name=sky?'스타샤워':'만다라'
-  modal(name+'를 계속할까요?',`<div class="miniPrompt">
+  modal(name+'를 계속할까요?',`<div class="miniPrompt workDecision">
    <div class="miniSample ${sky?'night':''}"><canvas id="${sky?'skyDemo':'roseDemo'}" aria-hidden="true"></canvas></div>
    <strong>${sky?'검은 종이 · '+['별비','오로라','스크래치'][o.style]:summary(o)}</strong>
    <p>같은 설정으로 새 종이를 열어요.</p>
    <button class="primary" id="sameMini">보관하고 ${name} 계속하기</button>
-   <button id="discardMini" class="discardChoice">버리고 ${name} 계속하기</button>
-   <button id="otherMini">다른 새 작품 고르기</button>
-   <button id="cancelMini">지금 그림으로 돌아가기</button></div>`)
+   <button id="discardMini" class="discardChoice"><span aria-hidden="true">🗑️</span> 버리고 ${name} 계속하기</button>
+   <div class="miniActions"><button id="otherMini">다른 새 작품 고르기</button>
+   <button id="cancelMini">지금 그림으로 돌아가기</button></div></div>`)
   if(sky)skyPreview($('skyDemo'),o)
   else preview($('roseDemo'),o)
   on('sameMini',()=>fresh(mode,o,'same','keep'))
@@ -264,13 +272,15 @@ const Patterns=(()=>{
   on('otherMini',gallery);on('cancelMini',()=>dialog.close())
  }
  function confirmReset(o){
-  modal('만다라를 새로 시작할까요?',`<div class="miniPrompt">
+  modal('만다라를 새로 시작할까요?',`<div class="miniPrompt workDecision">
+   <img id="decisionPreview" alt="지금 그리는 그림">
    <strong>${summary(o)}</strong>
    <p>다시 시작하면 <b>지금 종이에 그린 내용이 모두 지워져요.</b> 지금 그림을 ‘내 그림’에 남길지 골라 주세요.</p>
    <button class="primary" id="confirmRose">보관하고 새로 시작</button>
-   <button id="discardRose" class="discardChoice">버리고 새로 시작</button>
-   <button id="backRose">설정으로 돌아가기</button>
-   <button id="cancelRose">취소</button></div>`)
+   <button id="discardRose" class="discardChoice"><span aria-hidden="true">🗑️</span> 버리고 새로 시작</button>
+   <div class="miniActions"><button id="backRose">설정으로 돌아가기</button>
+   <button id="cancelRose">취소</button></div></div>`)
+  $('decisionPreview').src=thumbnail().src
   on('confirmRose',()=>fresh('mandala',o,'same','keep'))
   on('discardRose',()=>confirmDiscard(()=>fresh('mandala',o,'same','discard'),()=>confirmReset(o)))
   on('backRose',()=>menu(true,o));on('cancelRose',()=>dialog.close())

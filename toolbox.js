@@ -19,6 +19,7 @@ const Toolbox=(()=>{
   mirror:'M12 3v18M9 7L3 4v16l6-3zM15 7l6-3v16l-6-3z'
  }
  function pic(name){
+  if(name==='colorGame')return '<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="#ffca52"/><circle cx="19" cy="9" r="7" fill="#ff7398"/><circle cx="14" cy="18" r="8" fill="#66cbfa"/><path d="M12 16a2 2 0 1 1 3 1.7q-1 .5-1 1.5M14 22v.1" stroke="#142541" stroke-linecap="round" fill="none" stroke-width="2"/></svg>'
   if(name==='mandala')return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45">'+Array.from({length:8},(_,i)=>'<ellipse cx="12" cy="6.8" rx="2.6" ry="5" transform="rotate('+i*45+' 12 12)"/>').join('')+'</svg>'
   if(name==='picnic')return '<img alt="" src="'+assetURL('assets/starlight.webp')+'">'
   return paths[name]?'<svg viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none"><path d="'+paths[name]+'"/></svg>':icon(name)
@@ -30,12 +31,13 @@ const Toolbox=(()=>{
    ['그리기',[
     ['toolSettings','도구 설정','sliders',()=>{dialog.close();drawer(true,'settings')}],
     ['myBrushes','내 붓','brush',()=>openBrushes(true)],
-    ['mixNow','색 섞기','blend',mixer],
+    ['mixNow','색 섞기','blend',()=>PaintBridge.open('mix')],
     ['stampNow','도장','stamp',stampMenu],
     ['wonderNow','신기한 펜','spark',wonderMenu],
     ['drawShapes','도형','shapes',shapeMenu]
    ]],
    ['그림 놀이',[
+    ['quizNow','색깔 퀴즈','colorGame',()=>PaintBridge.open('home')],
     ['roseNow','만다라','mandala',()=>Patterns.menu(magic==='mandala')],
     ['skyNow','스타샤워','starfall',()=>Patterns.stars()],
     ['mirrorNow','거울 펜','mirror',()=>activate('mirror')],
@@ -101,9 +103,12 @@ const Toolbox=(()=>{
  }
  function show(){
   const groups=entries()
-  modal('도구함','<div class="toolHub">'+master()+'<button id="soundsNow">'+pic('waveform')+'도구별 소리</button></div>'+
+  modal('도구함','<div class="toolHub">'+master()+'<button id="soundsNow">'+pic('waveform')+'도구별 소리</button></div>'+DeskUI.options()+
    groups.map(([title,items],i)=>'<section class="hubBand tone'+i+'"><h3>'+title+'</h3><div class="hubTiles" style="--cols:'+items.length+'">'+items.map(([id,label,key])=>'<button id="'+id+'">'+pic(key)+'<span>'+label+'</span></button>').join('')+'</div></section>').join('')+'</div>')
-  wireMaster()
+  wireMaster();DeskUI.wire()
+  const selected=magic==='mandala'?'roseNow':magic==='starshower'?'skyNow':magic==='mirror'?'mirrorNow':
+   magic.startsWith('stamp:')?'stampNow':isShape()?'drawShapes':magic?'wonderNow':activeNib==='custom'&&tool===5?'myBrushes':''
+  if(selected)$(selected).setAttribute('aria-pressed','true')
   for(const [,items] of groups)for(const [id,,,action] of items)on(id,()=>{
    const previous=$('heading').textContent
    const result=action()
@@ -116,7 +121,7 @@ const Toolbox=(()=>{
   const active=currentVoice()
   const voices=Object.entries(StudioAudio.materials)
   const cell=([id,[name,desc]])=>'<div class="mixRow'+(active===id?' liveSound':'')+'"><button id="listen-'+id+'" aria-label="'+name+' 소리 듣기">'+pic('speaker')+'</button><label for="gain-'+id+'">'+name+'<small>'+desc+'</small></label><output id="db-'+id+'" for="gain-'+id+'"></output><input type="range" min="0" max="100" id="gain-'+id+'" aria-label="'+name+' 음량"></div>'
-  modal('도구별 소리','<div class="soundDesk">'+master()+'<button id="resetSounds">기본 음량</button></div><p>스피커로 찍는 소리와 긋는 소리를 들어 보세요. 0으로 내리면 그 도구만 조용해져요.</p><div class="soundGroups">'+
+  modal('도구별 소리','<div class="soundDesk">'+master()+'<button id="resetSounds">기본 음량</button></div><button id="continuousSound" role="switch"></button><p>스피커로 찍는 소리와 긋는 소리를 들어 보세요. 0으로 내리면 그 도구만 조용해져요.</p><div class="soundGroups">'+
    [['그리기',0,10],['물감 놀이',10,14],['신기한 펜',14,25]].map(([title,a,b])=>'<section><h3>'+title+'</h3><div class="mixGrid">'+voices.slice(a,b).map(cell).join('')+'</div></section>').join('')+'</div></div>')
   $('backHub').hidden=false
   const refresh=id=>{
@@ -132,8 +137,14 @@ const Toolbox=(()=>{
     if(!fx.play(id,{audition:true}))note('이 기기에서 소리를 재생할 수 없어요')
    })
   }
-  function refreshAll(){for(const [id] of voices)refresh(id)}
+  function refreshAll(){
+   $('continuousSound').setAttribute('aria-checked',fx.continuous)
+   $('continuousSound').textContent='긋는 동안 이어지는 소리 · '+(fx.continuous?'켬':'끔')
+   for(const [id] of voices)refresh(id)
+  }
+  on('continuousSound',()=>{fx.setContinuous(!fx.continuous);refreshAll()})
   wireMaster(refreshAll)
+  refreshAll()
   on('resetSounds',()=>{fx.reset();refreshMaster();refreshAll();note('기본 음량으로 돌아왔어요')})
  }
  return {show,entries,sounds}

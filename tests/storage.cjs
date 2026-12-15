@@ -9,11 +9,11 @@ const thumb='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJ
 const elements={}
 const $=id=>elements[id]??={append(){},replaceChildren(){},style:{},setAttribute(){}}
 let seq=0,failed=false
-const env={TextEncoder,TextDecoder,Response,Blob,CompressionStream,DecompressionStream,btoa,atob,
+const env={setTimeout,clearTimeout,TextEncoder,TextDecoder,Response,Blob,CompressionStream,DecompressionStream,btoa,atob,
  structuredClone,db,IDBKeyRange:db,window:{},document:{createElement:()=>$('helper')},$: $,on(id,fn){$(id).onclick=fn},
  configs:Array.from({length:7},(_,i)=>Array(i<4?4:3)),thumbnail:()=>({uid:env.doc.uid,src:thumb,title:env.doc.title}),
  newID:()=>String(++seq),storageStatus:v=>{failed=v;env.unsaved=v},unsaved:false,note(){},sampled:'#333333',color:'#333333'}
-const files=['paint','pens','brush-io','codec','history','journal','project','brushes','vault'].map(source)
+const files=['paint','pigment','pens','brush-io','codec','history','journal','project','brushes','vault'].map(source)
 const kids=source('kids')
 files.push(kids.slice(kids.indexOf('function transaction('),kids.indexOf('function archive(')))
 files.push('({StudioFiles,Journal,Vault,brushRack,Tips,SavedColors,loadRack,persistRack,imageBounds,RecentPaint,Paint,nibs,checkProject})')
@@ -157,6 +157,17 @@ async function run(){
  assert.strictEqual(db.entries.get('asset:a'),oldAsset)
  assert.equal((await J.loadLast()).doc.uid,'next')
  console.log('PASS legacy draft cleanup, aborted migration, preserved legacy album blocks and independent working slot')
+ // Simulate a suspended IndexedDB request without waiting twelve real seconds.
+ const good=db.transaction,last=db.entries.get('last')
+ let aborted=false
+ env.setTimeout=(cb,t)=>setTimeout(cb,t===12000?5:t)
+ db.transaction=()=>({objectStore:()=>({get:()=>({})}),abort(){aborted=true}})
+ await J.saveNow()
+ assert(aborted&&failed&&!J.info().pending)
+ assert.equal(db.entries.get('last'),last)
+ db.transaction=good;env.setTimeout=setTimeout
+ await J.saveNow();assert(!failed&&!J.info().locked)
+ console.log('PASS stalled write timeout, aborted transaction, retained last good drawing and successful retry')
  db.entries.set('journal-revision','another window')
  const kept=db.entries.get('last')
  await J.saveNow();assert(failed);assert(J.info().locked);assert.strictEqual(db.entries.get('last'),kept)

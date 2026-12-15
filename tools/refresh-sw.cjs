@@ -4,12 +4,12 @@ const root=path.join(__dirname,'..')
 const folder=fs.existsSync(path.join(root,'index.html'))?root:path.join(root,'dist')
 // Keep the standalone source modules editable, but require just two render-blocking files.
 const groups={
- js:'brush-io codec history journal paint sound pens app kids stickers wonder patterns studio credits signature lettering atelier cut-photo selection sheets project brushes vault offline toolbox',
- css:'style kids studio desk wonder brushes vault atelier patterns toolbox'
+ js:'brush-io codec history journal smart-fill paint pigment sound pens pen-input app kids stickers wonder patterns studio credits signature lettering atelier cut-photo selection sheets project brushes vault offline toolbox workspace bucket-ui fluid lab bridge',
+ css:'style kids studio desk wonder brushes vault atelier patterns toolbox workspace lab'
 }
 const bundled=new Set()
 for(const [ext,modules] of Object.entries(groups)){
- const target=path.join(folder,'room144.'+ext)
+ const target=path.join(folder,'room15.'+ext)
  const source=modules.split(' ').map(name=>{
   const file=name+'.'+ext
   bundled.add(file)
@@ -31,7 +31,7 @@ if(process.argv.includes('--check')){
 }
 // Normalize Windows separators first so the og.* exclusion also applies there.
 const files=fs.readdirSync(folder,{recursive:true}).map(f=>f.replaceAll('\\','/')).filter(f=>!bundled.has(f)&&f!=='sw.js'&& !f.startsWith('assets/og.')&&
- (/^[^/\\]+\.(html|js|css|webmanifest|ico|webp|svg)$/.test(f)||/^(?:assets|start)[/\\]/.test(f))&&fs.statSync(path.join(folder,f)).isFile()).sort()
+ (/^[^/\\]+\.(html|js|css|webmanifest|ico|webp|svg)$/.test(f)||/^(?:assets|start|quiz)[/\\]/.test(f))&&fs.statSync(path.join(folder,f)).isFile()).sort()
 const worker=path.join(folder,'sw.js')
 const digests=Object.fromEntries(files.map(f=>[f,crypto.createHash('sha256').update(fs.readFileSync(path.join(folder,f))).digest('hex')]))
 const template=fs.readFileSync(worker,'utf8').replace(/^const build=.*/m,"const build='pending'").replace(/^const files=.*/m,'const files='+JSON.stringify(files)).replace(/^const digests=.*/m,'const digests='+JSON.stringify(digests))

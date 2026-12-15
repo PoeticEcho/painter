@@ -6,7 +6,7 @@ const SavedColors=(()=>{
   box.replaceChildren()
   for(const c of items){
    const b=document.createElement('button')
-   b.style.background=c;b.setAttribute('aria-label','내 색 '+c)
+   b.style.background=c;b.title=Pigment.label(c);b.setAttribute('aria-label','내 색 '+b.title+' '+c)
    b.onclick=()=>{setColor(c);refresh();drawer(false)}
    box.append(b)
   }
@@ -114,6 +114,8 @@ function portableRecord({doc,actions,desk}){
  if(hasWords(actions,state.future))version=6
  if(layered(data,actions,state.future))version=7
  if(data.rosette||data.starSky)version=8
+ if(hasRegion(actions,state.future))version=9
+ if(typeof hasPaint==="function"&&hasPaint(actions,state))version=10
  return {format:'Impasto',version,doc:data,actions,desk:state}
 }
 const Vault=(()=>{
@@ -130,7 +132,7 @@ const Vault=(()=>{
   let entries=[],total=0
   async function volume(){
    const no=files.length+1
-   const blob=await StudioFiles.bundle(entries,tips,colors,no)
+   const blob=await StudioFiles.bundle(entries,tips,colors,no,typeof PaintBridge==="undefined"?[]:await PaintBridge.read())
    files.push({name:'Impasto-'+stamp+'-'+String(no).padStart(2,'0')+'.impastobox',blob})
    entries=[];total=0
   }
@@ -157,7 +159,7 @@ const Vault=(()=>{
   const tips=brushRack.items.slice(),colors=SavedColors.get()
   for(const t of data.tips)if(!tips.some(x=>Tips.same(x,t)))tips.push(t)
   for(const c of data.colors)if(!colors.includes(c))colors.push(c)
-  return {tips,colors}
+  return {tips,colors,paints:data.paints||[]}
  }
  async function restore(entries,prefs){
   await Journal.flush()
@@ -172,6 +174,7 @@ const Vault=(()=>{
    if(prefs){
     s.put(prefs.tips,'brush-shelf-v1')
     s.put(prefs.colors,'palette-v1')
+    if(prefs.paints?.length)s.put(prefs.paints,'paint-shelf-v1')
    }
   })
   if(prefs){
@@ -188,8 +191,13 @@ async function showRestore(file){
   const data=await StudioFiles.inspect(file,(i,n)=>$('vaultProgress').textContent='그림 '+i+' / '+n+' 확인 중')
   await preferencesReady()
   const {entries}=data,prefs=Vault.merge(data)
-  const full=prefs.tips.length>48||prefs.colors.length>12
-  modal('옮겨 올 그림 고르기','<div class="restoreList"><div class="row"><strong id="selection"></strong><button id="selectAll">모두 해제</button></div><div id="fileRows"></div><label class="addPrefs"><input type="checkbox" id="addPrefs">내 붓과 내 색도 함께 담기</label><p role="status" id="recoverStatus"></p></div><button id="recover" class="primary">사본으로 가져오기</button><button id="cancelRestore">취소</button>')
+  if(prefs.paints.length){
+   const list=await PaintBridge.read()
+   for(const r of prefs.paints)if(!list.some(p=>JSON.stringify(p)===JSON.stringify(r)))list.push(r)
+   prefs.paints=list
+  }
+  const full=prefs.paints.length>120||prefs.tips.length>48||prefs.colors.length>12
+  modal('옮겨 올 그림 고르기','<div class="restoreList"><div class="row"><strong id="selection"></strong><button id="selectAll">모두 해제</button></div><div id="fileRows"></div><label class="addPrefs"><input type="checkbox" id="addPrefs">내 붓과 내 색, 물감도 함께 담기</label><p role="status" id="recoverStatus"></p></div><button id="recover" class="primary">사본으로 가져오기</button><button id="cancelRestore">취소</button>')
   const check=$('addPrefs'),status=$('recoverStatus'),submit=$('recover')
   check.checked=!full;check.disabled=full
   const rows=entries.map(entry=>{

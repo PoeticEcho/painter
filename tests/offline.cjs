@@ -32,6 +32,8 @@ async function run(){
  }
  assert.equal(await request(scope+'?paint=2','navigate'),'cached')
  assert.equal(await request(scope+'index.html','navigate'),'cached')
+ assert.equal(await request(scope+'quiz/','navigate'),'cached')
+ assert.equal(await request(scope+'quiz/index.html','navigate'),'cached')
  assert.equal(request(scope+'other','navigate'),undefined)
  assert.equal(request('https://other.test/a'),undefined)
  assert.equal(request(scope+'app.js','same-origin','POST'),undefined)

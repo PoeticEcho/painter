@@ -49,7 +49,7 @@ const Tips=(()=>{
   walk(down,from,q,t,width,(pos,a)=>{
    const p=point(pos,a,power)
    p.tip=tip
-   if(down.pencil)p.r*=.48+.52*power
+   p.r*=PenInput.size(down.input,'custom')
    if(zone)p.zone=zone
    paint.impact(p);down.list.push(p)
   })
@@ -216,19 +216,20 @@ function openRack(my=false){
   player.light();$('trialHelp').hidden=false
  }
  function practice(state,last,q,power){
-  Tips.walk(state,last,q,t,76,(pt,a)=>player.impact({...pt,tool:5,tip:0,a,power,r:38*(.65+.35*power),color:hex(color||'#326da5')}))
+  Tips.walk(state,last,q,t,76,(pt,a)=>player.impact({...pt,tool:5,tip:0,a,power,r:38*PenInput.size(state.input,'custom'),color:hex(color||'#326da5')}))
  }
  function trialMove(e){
   const b=pad.getBoundingClientRect()
   const q={x:(e.clientX-b.left)*pad.width/b.width,y:(e.clientY-b.top)*pad.height/b.height}
-  practice(trialStroke,trialStroke.last,q,e.pointerType==='pen'?e.pressure||.18:.82)
+  PenInput.update(trialStroke.input,e)
+  practice(trialStroke,trialStroke.last,q,trialStroke.input.value??.82)
   trialStroke.last=q;player.light()
  }
  pad.onpointerdown=e=>{
-  if(!t||busy||trialStroke||e.button!==0)return
+  if(!t||busy||trialStroke||e.button!==0||PenInput.ignore(e))return
   e.preventDefault();pad.setPointerCapture(e.pointerId)
   if(!$('trialHelp').hidden)sampleStroke(true)
-  $('trialHelp').hidden=true;trialStroke={id:e.pointerId};trialMove(e)
+  $('trialHelp').hidden=true;trialStroke={id:e.pointerId,input:PenInput.begin(e)};trialMove(e)
  }
  pad.onpointermove=e=>{if(trialStroke?.id===e.pointerId)trialMove(e)}
  pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=e=>{if(trialStroke?.id===e.pointerId)trialStroke=null}

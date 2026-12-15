@@ -330,14 +330,15 @@ const StudioFiles=(()=>{
    check(total<=maxPlain,'작품이 너무 커요. 새 종이에 이어 그려 주세요.')
   }
   await append({doc,desk,version,done:actions.length,redo:future.length},52*MB)
-  let rows=[],weight=0
+  let rows=[],weight=0,regionBytes=0
   for(const stack of [actions,future])for(const group of stack){
    // Split even a continuous long gesture without changing undo boundaries.
    for(let i=0;i<group.length;i+=4096){
     const slice=group.slice(i,i+4096)
     rows.push([i>0,pack(slice)])
     weight+=slice.length;count+=slice.length
-    if(weight>=4096){await append(rows,16*MB);rows=[];weight=0;progress(count)}
+    regionBytes+=slice[0].region?.data.length||0
+    if(weight>=4096||regionBytes>=4*MB){await append(rows,16*MB);rows=[];weight=regionBytes=0;progress(count)}
    }
   }
   if(rows.length)await append(rows,16*MB)
@@ -371,16 +372,17 @@ const StudioFiles=(()=>{
   check(lists.length===done+redo)
   return checkProject({format:'Impasto',version,doc,actions:lists.slice(0,done),desk:{...desk,future:lists.slice(done)}})
  }
- async function bundle(entries,tips,colors,volume=1){
+ async function bundle(entries,tips,colors,volume=1,paints=[]){
   const index=entries.map(({file,title,src})=>({title,src,n:file.size}))
-  const meta=await frame({index,tips,colors,volume},20*MB)
-  const b=new Blob([box,meta.part,...entries.map(e=>e.file)],{type:'application/octet-stream'})
+  const meta=await frame({index,tips,colors,volume,paints},20*MB)
+  const b=new Blob([paints.length?'IMPBOX2\n':box,meta.part,...entries.map(e=>e.file)],{type:'application/octet-stream'})
   check(b.size<=maxBox,'이 묶음은 너무 커요. 그림을 나눠 담아 주세요.')
   return b
  }
  async function inspect(b,progress=()=>{},verify){
-  check(b.size<=maxBox&&await tag(b)===box,'Impasto 전체 백업 파일을 선택해 주세요.')
-  const r=reader(b,20*MB),{index,tips,colors,volume}=await r.read(20*MB)
+  check(b.size<=maxBox&&[box,'IMPBOX2\n'].includes(await tag(b)),'Impasto 전체 백업 파일을 선택해 주세요.')
+  const r=reader(b,20*MB),{index,tips,colors,volume,paints=[]}=await r.read(20*MB)
+  check(Array.isArray(paints)&&paints.length<=120&&paints.every(r=>Pigment.valid(r)))
   check(Array.isArray(index)&&index.length<=120&&Number.isSafeInteger(volume)&&volume>0)
   check(Array.isArray(tips)&&tips.length<=48&&tips.every(BrushIO.valid))
   check(Array.isArray(colors)&&colors.length<=12&&colors.every(c=>/^#[a-f0-9]{6}$/i.test(c)))
@@ -395,7 +397,7 @@ const StudioFiles=(()=>{
    entries.push({file,title:obj.doc.title,src:item.src})
   }
   check(r.done())
-  return {entries,tips,colors,volume}
+  return {entries,tips,colors,volume,paints}
  }
  return {maxOps,maxFile,maxBox,encode,decode,pack,unpack,bundle,inspect,tag,box,check}
 })()
@@ -448,7 +450,7 @@ const RecentPaint=(()=>{
   // Cover rotated custom tips and the longest possible droplets. An
   // animated impact visits the same tiles repeatedly but stores them once.
   const extent=p.tool<4?2.1+2.65*(p.splash??1)*(1.2-(p.vis??0)*.63):p.tip===undefined?1:1.42
-  view.bands(p.from||p,p,p.r*extent+5,patch)
+  view.bands(p.from||p,p,Math.max(p.r,p.r0||0)*extent+5,patch)
  }
  function redraw(entry){
   const {view,tiles}=entry
@@ -501,7 +503,7 @@ const RecentPaint=(()=>{
   return true
  }
  function clear(){current=null;stack=[];held=0}
- return {begin,capture,commit,revert,clear,stop:()=>{current=null},bytes:()=>held}
+ return {edge,tracking:view=>current?.view===view,begin,capture,commit,revert,clear,stop:()=>{current=null},bytes:()=>held}
 })()
 
 // The pigment arrays always reflect the latest input. Batch only display
@@ -632,6 +634,8 @@ const Journal=(()=>{
   if(r?.journal!==10)return r
   const uid=r.draft?draftSlot:r.doc.uid
   let asset,revision
+  if(![r.blocks,r.groups,r.ops,r.cursor].every(v=>Number.isSafeInteger(v)&&v>=0)||
+     r.ops>600000||r.groups>r.ops||r.blocks>r.groups||r.cursor>r.groups)throw Error('invalid header')
   const chunks=await transaction(false,s=>{
    if(r.draft){
     const ref=s.get('journal-revision')
@@ -644,10 +648,15 @@ const Journal=(()=>{
   if(r.draft&&revision!==owner)throw Error('stale draft')
   if(!asset||chunks.length!==r.blocks)throw Error('incomplete')
   const lists=[]
+  let remaining=r.ops
   for(const c of chunks){
    const seq=JSON.parse(c)
    if(!Array.isArray(seq)||!seq.length)throw Error('empty block')
-   for(const row of seq)lists.push(StudioFiles.unpack(row,Number.MAX_SAFE_INTEGER))
+   for(const row of seq){
+    if(lists.length>=r.groups)throw Error('extra block')
+    const group=StudioFiles.unpack(row,remaining)
+    remaining-=group.length;lists.push(group)
+   }
   }
   if(lists.length!==r.groups||count(lists)!==r.ops||r.cursor>lists.length)throw Error('incomplete')
   return {doc:{...r.doc,...asset},desk:{...r.desk,future:lists.slice(r.cursor).reverse()},actions:lists.slice(0,r.cursor)}
@@ -671,18 +680,25 @@ const Journal=(()=>{
   // Reusing an earlier whole block is safe only when its immutable groups match.
   for(const block of prior?.blocks||[]){
    if(block.list.length+index>groups.length||!block.list.every((g,i)=>g===groups[index+i]))break
-   if(block.ops<1024&&index+block.list.length<groups.length)break
+   if(!block.sealed&&block.ops<1024&&index+block.list.length<groups.length)break
    index+=block.list.length;ops+=block.ops;bytes+=block.bytes;blocks.push(block)
   }
   while(index<groups.length){
    const head=index
-   let n=0
-   do{n+=groups[index++].length}while(index<groups.length&&n<1024)
+   let n=0,regions=0
+   do{
+    const g=groups[index++]
+    n+=g.length;regions+=g[0]?.region?.data.length||0
+   }while(index<groups.length&&n<1024&&regions<131072)
    const list=groups.slice(head,index)
-   const value=JSON.stringify(list.map(StudioFiles.pack))
+   // A partial block used to repack all its earlier strokes on every tap.
+   // Cache only its short, immutable JSON rows, never a second full history.
+   const tail=prior?.blocks[blocks.length]
+   const rows=list.map((g,i)=>tail?.rows&&tail.list[i]===g?tail.rows[i]:JSON.stringify(StudioFiles.pack(g)))
+   const value='['+rows.join(',')+']'
    values.push([partKey(slot,blocks.length),value])
    const length=new Blob([value]).size
-   blocks.push({list,bytes:length,ops:n});ops+=n;bytes+=length
+   blocks.push({list,bytes:length,ops:n,sealed:regions>=131072,rows:n<1024&&length<512*1024?rows:null});ops+=n;bytes+=length
   }
   const dirty=!prior||prior.src!==src||prior.tipCount!==(tips?.length||0)||prior.tips!==tips
   let assetBytes=prior?.assetBytes
@@ -699,13 +715,22 @@ const Journal=(()=>{
   return new Promise((resolve,reject)=>{
    if(locked||!db)return reject(Error('unavailable'))
    const tx=db.transaction('work','readwrite'),s=tx.objectStore('work'),next=newID()
-   tx.onabort=()=>reject(tx.error||Error('aborted'))
-   tx.oncomplete=()=>{owner=next;resolve()}
+   // A stalled store must not hold the Save or New drawing dialog forever.
+   // Invalidate a timed out transaction before permitting another write.
+   let expired=false
+   const timer=setTimeout(()=>{
+    expired=true
+    try{tx.abort()}catch{}
+    reject(Error('저장 시간이 길어졌어요. 파일로 먼저 저장해 주세요.'))
+   },12000)
+   tx.onabort=()=>{clearTimeout(timer);reject(tx.error||Error('aborted'))}
+   tx.oncomplete=()=>{clearTimeout(timer);owner=next;resolve()}
    const request=s.get('journal-revision')
    request.onsuccess=()=>{
+    if(expired)return
     if(request.result!==owner){locked=true;tx.abort();return}
     try{write(s);s.put(next,'journal-revision')}
-    catch(e){tx.abort();reject(e)}
+    catch(e){clearTimeout(timer);tx.abort();reject(e)}
    }
   })
  }
@@ -752,6 +777,24 @@ const Journal=(()=>{
   await flush()
   try{await store(true)}catch(e){warn(e);throw e}
  }
+ // Store an independent, editable point-in-time copy. The active uid and
+ // 'last' must never be repointed, even if the copy fails halfway through.
+ async function snapshot(title){
+  if(!db||locked)throw Error('이 창에서는 보관할 수 없어요. 작품 파일로 저장해 주세요.')
+  const active=doc
+  await flush()
+  if(doc!==active||locked)throw Error('다른 그림이 열렸어요.')
+  const uid=newID(),tile={...thumbnail(),uid,title}
+  const file=await StudioFiles.encode(projectData(title))
+  if(doc!==active)throw Error('다른 그림이 열렸어요.')
+  try{
+   await guarded(store=>{
+    store.add({portable:file,uid},'piece:'+uid)
+    store.add({...tile,bytes:file.size},'thumb:'+uid)
+   })
+  }catch(e){if(locked)warn(e);throw e}
+  return uid
+ }
  async function preferences(write){
   await flush()
   try{await guarded(write)}catch(e){if(locked)warn(e);throw e}
@@ -765,8 +808,174 @@ const Journal=(()=>{
   })
  }
  const tiles=()=>transaction(false,s=>s.getAll(IDBKeyRange.bound('thumb:','thumb:\uffff')))
- return {info,begin,preferences,saveNow,loadLast,open,archive,remove,tiles,flush,guarded,expand}
+ return {info,begin,snapshot,preferences,saveNow,loadLast,open,archive,remove,tiles,flush,guarded,expand}
 })()
+
+;
+'use strict'
+// The same generator runs inside a short-lived Worker or in timed slices.
+// Only read-only samples and a private mask cross the worker boundary.
+function* findPaintRegion({w,h,seed,rgba,mask,gap,tolerance,alpha}){
+ const n=w*h,at=seed*4
+ if(mask[seed])return null
+ const r=rgba[at],g=rgba[at+1],b=rgba[at+2],a=rgba[at+3]
+ // 0 available, 1 outline, 2 other colour, 3 virtual bridge, 4 selected.
+ for(let i=0;i<n;i++){
+  if((i&65535)===0)yield
+  if(mask[i])continue
+  const j=i*4
+  if(Math.abs(rgba[j]-r)>tolerance||Math.abs(rgba[j+1]-g)>tolerance||
+     Math.abs(rgba[j+2]-b)>tolerance||alpha&&Math.abs(rgba[j+3]-a)>tolerance)mask[i]=2
+ }
+ // Join facing ends only. An artificial bridge can never start another.
+ // Requiring support behind both ends avoids sealing parallel thin lines.
+ if(gap){
+  const bridge=(i,step,before,after)=>{
+   if(!before||after<2||mask[i+step]===1||mask[i-step]!==1)return
+   for(let t=2;t<=gap+1&&t<after;t++){
+    const end=i+step*t
+    if(mask[end]!==1)continue
+    if(mask[end+step]===1)
+     for(let j=i+step;j<end;j+=step)if(!mask[j])mask[j]=3
+    break
+   }
+  }
+  for(let y=0,i=0;y<h;y++){
+   if(!(y%32))yield
+   for(let x=0;x<w;x++,i++)if(mask[i]===1){
+    bridge(i,1,x,w-1-x)
+    bridge(i,w,y,h-1-y)
+    if(x&&y)bridge(i,w+1,1,Math.min(w-1-x,h-1-y))
+    if(y&&x<w-1)bridge(i,w-1,1,Math.min(x,h-1-y))
+   }
+  }
+ }
+ // Mark entire horizontal runs on discovery. Stack contains one index
+ // per pending span, never all the pixels in a large uniform region.
+ let todo=new Uint32Array(256),size=0,left=w,right=0,top=h,bottom=0,count=0,budget=0
+ function span(i){
+  const x=i%w,y=(i-x)/w,base=i-x,end=base+w
+  let l=i,t=i+1
+  while(l>base&&!mask[l-1])l--
+  while(t<end&&!mask[t])t++
+  mask.fill(4,l,t)
+  left=Math.min(left,l-base);right=Math.max(right,t-base)
+  top=Math.min(top,y);bottom=Math.max(bottom,y+1)
+  count+=t-l
+  if(size===todo.length){const more=new Uint32Array(size*2);more.set(todo);todo=more}
+  todo[size++]=l
+ }
+ if(mask[seed])return null
+ span(seed)
+ while(size){
+  const l=todo[--size],end=l-l%w+w
+  let i=l
+  while(i<end&&mask[i]===4){
+   if(i>=w&&!mask[i-w])span(i-w)
+   if(i<n-w&&!mask[i+w])span(i+w)
+   i++
+  }
+  budget+=i-l
+  if(budget>=32768){budget=0;yield}
+ }
+ return {mask,count,left,right,top,bottom}
+}
+
+// Store a frozen scan in artwork coordinates. Changing visibility, paper,
+// layer order or sampling preferences must never change a previous fill.
+// Each pair contains a skip and a positive length, encoded as varints.
+// Very irregular masks switch to a bounded one-bit-per-pixel representation.
+function buildFillRecord(){
+ function bytesToString(bytes){
+  let s=''
+  for(let i=0;i<bytes.length;i+=16384)s+=String.fromCharCode(...bytes.subarray(i,i+16384))
+  return btoa(s)
+ }
+ function encode({mask,top=0,bottom},w,h){
+  const n=w*h,limit=Math.ceil(n/8)
+  let buf=new Uint8Array(Math.min(1024,limit+12)),k=0
+  function put(v){
+   while(v>=128){buf[k++]=(v&127)|128;v>>>=7}
+   buf[k++]=v
+  }
+  let last=0
+  for(let i=top*w,end=(bottom??h)*w;i<end;){
+   if(mask[i]!==4){i++;continue}
+   const start=i
+   while(i<n&&mask[i]===4)i++
+   if(k+10>buf.length){const larger=new Uint8Array(Math.min(limit+12,buf.length*2));larger.set(buf);buf=larger}
+   put(start-last);put(i-start);last=i
+   if(k>=limit){
+    const bits=new Uint8Array(limit)
+    for(let j=0;j<n;j++)if(mask[j]===4)bits[j>>3]|=1<<(j&7)
+    return {w,h,bits:true,data:bytesToString(bits)}
+   }
+  }
+  return {w,h,bits:false,data:bytesToString(buf.subarray(0,k))}
+ }
+ function scan(rec,visit){
+  const {w,h,bits,data}=rec,n=w*h
+  const invalid=()=>{throw Error('채우기 범위가 손상되었어요.')}
+  if(![w,h].every(x=>Number.isInteger(x)&&x>0&&x<=2048)||typeof bits!=='boolean'||
+     typeof data!=='string'||!data.length||data.length>4*Math.ceil(n/24))invalid()
+  const s=atob(data)
+  let j=0,seen=false
+  function get(){
+   let v=0
+   for(let shift=0;shift<=21&&j<s.length;shift+=7){
+    const c=s.charCodeAt(j++)
+    v|=(c&127)<<shift
+    if(c<128)return v
+   }
+   invalid()
+  }
+  if(bits&&(s.length!==Math.ceil(n/8)||(n%8&&s.charCodeAt(s.length-1)>>(n%8))))invalid()
+  const set=i=>s.charCodeAt(i>>3)&(1<<(i&7))
+  let i=0
+  while(bits?i<n:j<s.length){
+   let l
+   if(bits){
+    while(i<n&&!set(i))i++
+    if(i===n)break
+    l=i
+    while(i<n&&set(i))i++
+   }else{
+    l=i+get();i=l+get()
+    if(i<=l||i>n)invalid()
+   }
+   seen=true
+   if(visit)while(l<i){
+    const x=l%w,y=(l-x)/w,t=Math.min(i,l+w-x)
+    visit(l,t,x,y);l=t
+   }
+  }
+  if(!seen)invalid()
+ }
+ function apply(view,p){
+  const {w,h}=view,rec=p.region
+  if(w!==rec.w||h!==rec.h)throw Error('채우기 크기가 달라요.')
+  const surface=view.surface(p.layer),{rgb,z}=surface,[r,g,b]=p.color
+  let left=w,top=h,right=0,bottom=0
+  // Bind undo snapshots to just the traversed tiles, before the first write.
+  const runs=new Set(),edge=RecentPaint.edge
+  scan(rec,(l,t,x,y)=>{
+   const end=x+t-l
+   left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,end);bottom=Math.max(bottom,y+1)
+   if(RecentPaint.tracking(view)){
+    for(let i=Math.floor(x/edge)*edge;i<end;i+=edge){
+     const key=Math.floor(y/edge)*w+i
+     if(!runs.has(key)){runs.add(key);RecentPaint.capture(view,p,[i,y,i+1,y+1])}
+    }
+   }
+   z.fill(0,l,t)
+   for(let k=l*4;k<t*4;k+=4){rgb[k]=r;rgb[k+1]=g;rgb[k+2]=b;rgb[k+3]=255}
+  })
+  left=Math.max(0,left-3);top=Math.max(0,top-3)
+  view.fillArea=[left,top,Math.min(w,right+3)-left,Math.min(h,bottom+3)-top]
+ }
+ return {encode,scan,apply}
+}
+const FillRecord=buildFillRecord()
 
 ;
 // Colour and pigment elevation are stored separately. The display is lit only in dirty regions.
@@ -774,8 +983,53 @@ const clamp=(n,l=0,h=1)=>Math.min(h,Math.max(l,n)),tau=Math.PI*2;
 function rng(seed){return ()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)}
 function canvas(w,h){let c=document.createElement('canvas');c.width=w;c.height=h;return c}
 const hex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16))
+// Device-native RGBA word, valid on either byte order.
+const opaqueByte=new Uint32Array(new Uint8Array([0,0,0,255]).buffer)[0]
 const pastels=['#ff9a8b','#ffcf64','#9bd5ce','#98b8ec','#c2a5dc','#fff1cc'].map(hex);
+// Cache only touched 32x32 tiles, shared by layers of one painting. A
+// winning segment recomposites against the pixels before this gesture.
+// A new gesture gets a new backdrop, so intentional glazing still works.
+const strokeTiles=new WeakMap()
+function sweepFor(sheet,begin){
+ const key=sheet.raw||sheet
+ let state=strokeTiles.get(key)
+ if(begin||!state||state.sheet!==sheet||state.buffer!==sheet.rgb){
+  const rgba=sheet.rgb
+  state={sheet,buffer:rgba,words:new Uint32Array(rgba.buffer,rgba.byteOffset,rgba.length/4),
+   stride:Math.ceil(sheet.w/32),tiles:[]}
+  strokeTiles.set(key,state)
+ }
+ return state
+}
+function useSegment(state,x,y,k,depth){
+ const slot=(y>>5)*state.stride+(x>>5),i=(y&31)*32+(x&31)
+ let tile=state.tiles[slot]
+ if(!tile)tile=state.tiles[slot]={merit:new Uint16Array(1024),base:new Uint32Array(1024),
+  relief:new Float32Array(1024),ink:new Uint8Array(1024)}
+ // 1/128 pixel precision for radii up to 400 pixels.
+ const previous=tile.merit[i],next=1+Math.floor(depth*128)
+ if(previous>=next)return false
+ const s=state.sheet
+ if(previous===0){
+  tile.base[i]=state.words[k];tile.relief[i]=s.z[k];tile.ink[i]=s.ink[k]
+ }else{
+  state.words[k]=tile.base[i];s.z[k]=tile.relief[i];s.ink[k]=tile.ink[i]
+ }
+ tile.merit[i]=next
+ return true
+}
+// Project a two-colour flat brush onto the leading half of its contact
+// patch. Roll rotates that dividing line, lean loads the downhill edge.
+function brushSide(pose,t,side,dx,dy,length){
+ const x=pose[0]+(pose[3]-pose[0])*t,y=pose[1]+(pose[4]-pose[1])*t
+ const normal=length?(y*dx-x*dy)/length:y
+ const along=length?(x*dx+y*dy)/length:x
+ const angle=pose[2]+(pose[5]-pose[2])*t+along*.78
+ return side*Math.cos(angle)+Math.sqrt(Math.max(0,1-side*side))*.76*Math.sin(angle)+.72*normal
+}
+
 class Paint {
+ endSweep(){strokeTiles.delete(this.raw||this)}
  constructor(view,w,h,raw){
   this.view=view;this.w=view.width=w;this.h=view.height=h;this.ctx=view.getContext('2d');
   this.raw=raw;this.rgb=new Uint8ClampedArray(raw.length);this.z=new Float32Array(w*h);this.ink=new Uint8Array(w*h);
@@ -1064,6 +1318,8 @@ class Paint {
  // only in the soft rim. A preceding live dab has already cleared its core.
  erase(p,R,preview){
   const {x,y}=p,{w,h,rgb,z,ink,base,bz,transparent}=this
+  const words=transparent?null:new Uint32Array(rgb.buffer,rgb.byteOffset,rgb.length/4)
+  const paper=transparent?null:new Uint32Array(base.buffer,base.byteOffset,base.length/4)
   const prev=preview?.previous
   if(preview)preview.previous=p
   const inner=R-1/.35-1e-6
@@ -1096,7 +1352,11 @@ class Paint {
    if(transparent){rgb.fill(0,4*f,4*t);z.fill(0,f,t)}
    else{
     // Base includes the paper colour and a zero coverage byte.
-    rgb.set(base.subarray(4*f,4*t),4*f);z.set(bz.subarray(f,t),f)
+    if(t-f<=48){
+     for(let i=f;i<t;i++){words[i]=paper[i];z[i]=bz[i]}
+    }else{
+     rgb.set(base.subarray(4*f,4*t),4*f);z.set(bz.subarray(f,t),f)
+    }
    }
   }
   for(let j=Math.max(0,Math.floor(y-R));j<stop;j++){
@@ -1122,6 +1382,7 @@ class Paint {
   if(preview&&(p.tool!==4||p.clear||p.edit||p.letter))preview.previous=null
   if(p.edit){Atelier.apply(this,p);return}
   if(p.letter){Lettering.apply(this,p.letter);return}
+  if(p.tool===6&&p.region)return FillRecord.apply(this,p)
   if(p.tool===6){this.surface(p.layer).fill(p,this);return}
   if(!this.transparent&&typeof RecentPaint!=='undefined')RecentPaint.capture(this,p)
   if(p.layer&&!this.transparent)return this.surface(p.layer).impact(p,growth,preview)
@@ -1133,21 +1394,43 @@ class Paint {
   let R=r*growth,H=(.5+vis*1.6)*(2+power*6)*Math.min(1,r/29),spread=(1.2-vis*.63)*splash;
   if(tool===5){
    const from=p.from||p,dx=x-from.x,dy=y-from.y,c=color||this.sample(x,y)
+   const stroke=p.sweep?sweepFor(this,p.begin):null
+   const rainbow=stroke&&p.spectrum!==undefined
+   const span=rainbow||p.pose?Math.hypot(dx,dy):0
+   const mat=p.recipe&&Pigment.params(p.recipe)
+   const split=mat&&p.recipe.brush.split
+   const pickup=split&&p.recipe.brush.pickup
+   const pair=split&&!pickup&&Pigment.pair(p.recipe.pigmentsQ4)
+   const stripes=pickup||(pair&&pair.map(i=>Pigment.rgb(Pigment.one(i))))
+   // Depletion follows path length in brush widths, independent of playback rate.
+   const limited=mat&&!mat.water&&p.recipe.brush.finite
+   const travel=limited?Math.hypot(dx,dy)/Math.max(1,r):0
+   const used=limited&&!p.begin?(this.paintTravel||0):0
+   if(limited)this.paintTravel=used+travel
    const prism=p.prism
    const pencil=p.nib==='pencil',wet=p.nib==='water',fluor=p.nib==='highlight'
    if(wet)this.flat=false
-   const narrow=fluor?2.2:p.nib==='marker'?3:1
+   const narrow=mat?.gel?1.45:fluor?2.2:p.nib==='marker'?3:1
    // Project the segment and each pixel into the tilted nib's coordinates.
    const du=narrow===1?dx:.6*dx-.8*dy,dv=narrow===1?dy:(.8*dx+.6*dy)*narrow
    const len=du*du+dv*dv,inv=1/(Math.sqrt(len)||1)
-   if(fluor||p.ribbon){
+   if(mat&&!stroke||fluor||p.ribbon){
     this.cover??=new Uint8Array(this.w*this.h)
     if(p.begin)this.cover.fill(0)
+    if(mat&&!mat.water){
+     this.ridge??=new Uint8Array(this.w*this.h)
+     if(p.begin)this.ridge.fill(0)
+    }
    }
-   const left=Math.max(0,Math.floor(Math.min(x,from.x)-r-1)),right=Math.min(this.w,Math.ceil(Math.max(x,from.x)+r+1)),top=Math.max(0,Math.floor(Math.min(y,from.y)-r-1)),bottom=Math.min(this.h,Math.ceil(Math.max(y,from.y)+r+1))
+   // Sweep a disk whose radius changes linearly. Shift the projection toward
+   // the larger end by the common tangent slope. If one cap encloses the
+   // other, the larger cap alone is the envelope. No extra dabs per sample.
+   const rStart=p.r0??r,delta=r-rStart,bound=Math.max(rStart,r)
+   const nested=delta*delta>=len,slope=delta&&!nested?delta/Math.sqrt(len-delta*delta):0
+   const left=Math.max(0,Math.floor(Math.min(x,from.x)-bound-1)),right=Math.min(this.w,Math.ceil(Math.max(x,from.x)+bound+1)),top=Math.max(0,Math.floor(Math.min(y,from.y)-bound-1)),bottom=Math.min(this.h,Math.ceil(Math.max(y,from.y)+bound+1))
    // A tilted nib is contained in a circle of radius r. Clip the scan
    // to the segment that can touch each row, including antialiasing.
-   const band=r+1,clip=Math.min(Math.abs(dx),Math.abs(dy))>Math.max(40,band*2)
+   const band=bound+1,clip=Math.min(Math.abs(dx),Math.abs(dy))>Math.max(40,band*2)
    for(let j=top;j<bottom;j++){
     let start=left,end=right
     if(clip){
@@ -1159,9 +1442,74 @@ class Paint {
      const k=j*this.w+i
      if(this.zones&&(!p.zone||p.zone!==this.zones[k]))continue
      const ax=i-from.x,ay=j-from.y,u=narrow===1?ax:.6*ax-.8*ay,v=narrow===1?ay:(.8*ax+.6*ay)*narrow
-     const t=len?clamp((u*du+v*dv)/len):0,d=Math.sqrt((u-du*t)**2+(v-dv*t)**2)
+     const t=delta?(nested?Number(delta>0):clamp((u*du+v*dv+Math.abs(v*du-u*dv)*slope)/len)):
+      len?clamp((u*du+v*dv)/len):0
+     const r=rStart+delta*t,d=Math.sqrt((u-du*t)**2+(v-dv*t)**2)
      let alpha=clamp(r+.5-d),height=0
      if(!alpha)continue
+     if(stroke&&!useSegment(stroke,i,j,k,r+.5-d))continue
+     const force=stroke?p.power0+(power-p.power0)*t:power
+     if(rainbow){
+      // The hue follows arc length, not the endpoint colour or event count.
+      const phase=tau*((p.spectrum+t*span)/660)
+      const a=Math.cos(phase),b=Math.sin(phase)*.8660254037844386
+      const feather=clamp((r+.5-d)/Math.max(1,Math.min(5,r*.19)))
+      alpha=feather*feather*(3-2*feather)
+      const o=k*4
+      this.rgb[o]+=(154+101*a-this.rgb[o])*alpha
+      this.rgb[o+1]+=(154+101*(b-.5*a)-this.rgb[o+1])*alpha
+      this.rgb[o+2]+=(154+101*(-b-.5*a)-this.rgb[o+2])*alpha
+      this.rgb[o+3]+=(255-this.rgb[o+3])*alpha
+      this.z[k]*=1-alpha
+      if(alpha>=.23)this.ink[k]=1
+      continue
+     }
+     if(mat){
+      // One coverage envelope per gesture keeps washes even on slow devices.
+      const {water,m,wet,gel,white}=mat
+      const load=limited?mat.load*clamp(1-(used+travel*t)/(7+32*mat.load)):mat.load
+      const v0=d/r,bits=Math.imul(k^0x39b6,0x45d9f3b),tooth=((bits^(bits>>>16))&255)/255
+      if(water){
+       const edge=wet?.14+.72*m:.06+.25*m
+       const wash=clamp((1-v0+.02+tooth*.04)/edge)
+       const rim=wet?0:.12*clamp(1-12*Math.abs(v0-.89))
+       alpha*=clamp(wash*(1-.88*m)*(.9+.12*tooth+rim+.18*white)*Math.sqrt(load))
+      }else{
+       const cross=(v*du-u*dv)*inv
+       const grain=.56+.25*Math.sin(cross*1.4)+.14*Math.cos(cross*3.2)+tooth*.05
+       const relief=gel?1+4*m:1-.88*m
+       const hair=gel?.82+.09*grain:.45+.62*grain
+       alpha*=clamp((.4+load*1.34)*(.48+.6*grain+.1*tooth)*(gel?1:1-.54*m))*Math.min(1,load*6)
+       height=(.42+.68*force)*load*relief*hair*3.3*clamp((r-d)/Math.min(9,r*.58))
+       // Do not retain a ridge from every intermediate segment cap.
+       const peak=Math.min(255,Math.round(height*alpha*14))
+       if(stroke)this.z[k]=Math.min(18,this.z[k]+peak/14)
+       else if(peak>this.ridge[k]){
+        this.z[k]=Math.min(18,this.z[k]+(peak-this.ridge[k])/14)
+        this.ridge[k]=peak
+       }
+      }
+      const next=Math.round(255*alpha)
+      if(stroke)alpha=next/255
+      else{
+       const old=this.cover[k]
+       if(next<=old)continue
+       this.cover[k]=next
+       alpha=(next-old)/(255-old)
+      }
+      if(next>=28)this.ink[k]=1
+      if(stripes){
+       const cross=len?(v*du-u*dv)*inv:v
+       const lateral=p.pose?r*brushSide(p.pose,t,cross/r,dx,dy,span):cross
+       const blend=clamp(.5+lateral/Math.max(1,r*.48)+.12*Math.sin(lateral*1.7)+.1*(tooth-.5))
+       for(let ch=0;ch<3;ch++){
+        const tint=stripes[0][ch]*(1-blend)+stripes[1][ch]*blend
+        this.rgb[4*k+ch]+=((pickup?tint:.86*tint+.14*c[ch])-this.rgb[4*k+ch])*alpha
+       }
+      }else for(let channel=0;channel<3;channel++)this.rgb[4*k+channel]+=(c[channel]-this.rgb[4*k+channel])*alpha
+      this.rgb[4*k+3]+=(255-this.rgb[4*k+3])*alpha
+      continue
+     }
      if(prism){
       // Spectral colour runs along the stroke, not along the event clock.
       const kind=prism[2],star=kind>=3,dist=d/r
@@ -1206,12 +1554,12 @@ class Paint {
       let bits=Math.imul(k^0x91abc,0x45d9f3b)
       bits=Math.imul(bits^(bits>>>16),0x45d9f3b)
       const tooth=(bits>>>16)/65535
-      alpha*=clamp(.42+.38*power+.68*tooth-.38*(d/r)**2)
+      alpha*=clamp(.42+.38*force+.68*tooth-.38*(d/r)**2)
      }else if(wet){
       const across=(v*du-u*dv)*inv
       const hair=.55+.24*Math.sin(across*1.65)+.19*Math.cos(across*2.7)
-      alpha*=clamp(.52+.44*power+.39*hair-1.7*Math.max(0,d/r-.76))
-      height=(.25+power)*(.26+hair)*clamp((r-d)/3)
+      alpha*=clamp(.52+.44*force+.39*hair-1.7*Math.max(0,d/r-.76))
+      height=(.25+force)*(.26+hair)*clamp((r-d)/3)
      }else if(narrow!==1)alpha*=.89
      for(let m=0;m<3;m++)this.rgb[k*4+m]+=(c[m]+(255-c[m])*sheen-this.rgb[k*4+m])*alpha
      this.rgb[k*4+3]+=(255-this.rgb[k*4+3])*alpha
@@ -1299,11 +1647,14 @@ class Paint {
   // With zero height the lighting factor is 1.0016. For 8-bit colour
   // this rounds to the source byte. Preserve the renderer's opaque alpha.
   if(this.flat&&!isolate&&bottom===1&&!omit&&!this.cutout&&!this.zones&&step===1){
-   for(let row=0;row<h;row++){
-    const i=((y+row)*W+x)*4
-    out.set(rgb.subarray(i,i+w*4),row*w*4)
+   // Copy colour and force display alpha in a single pass. Avoid one
+   // short-lived subarray per row of every dirty rectangle.
+   const src=new Uint32Array(rgb.buffer,rgb.byteOffset,rgb.length/4)
+   const dst=new Uint32Array(out.buffer,out.byteOffset,out.length/4)
+   for(let row=0,k=0;row<h;row++){
+    const i=(y+row)*W+x
+    for(let j=i;j<i+w;j++)dst[k++]=src[j]|opaqueByte
    }
-   for(let i=3;i<out.length;i+=4)out[i]=255
    // Flat paper needs no normal or shadow calculation. Composite visible
    // layers in their existing order, skipping fully erased pixels. Layers
    // with relief still use the same lighting and per-layer byte rounding.
@@ -1317,6 +1668,11 @@ class Paint {
       const alpha=data[idx+3]/255
       const u=(height[n+(i<W-1?1:0)]-height[n-(i?1:0)])*.56
       const v=(height[n+(j<this.h-1?W:0)]-height[n-(j?W:0)])*.56
+      if(!u&&!v&&height[n]<=.1){
+       const keep=1-alpha*opacity
+       for(let m=0;m<3;m++)out[k+m]=out[k+m]*keep+data[idx+m]*1.0016*opacity
+       continue
+      }
       const inv=1/Math.sqrt(1+u*u+v*v)
       const tone=.56+.64*Math.max(0,(u*.42+v*.59+.69)*inv)
       const shine=height[n]>.1?Math.pow(Math.max(0,(u*.23+v*.32+.918)*inv),38)*89:0
@@ -1365,6 +1721,153 @@ class Paint {
   }
   this.present(img,x,y)
  }
+}
+
+;
+'use strict'
+// Six virtual reflectance samples (two per display channel). Artistic, not measured.
+// Invert K/S once per band after accumulating all pigments, never mix preview pixels.
+const Pigment=(()=>{
+ const names=['노랑','빨강','마젠타','파랑','시안','초록','하양','검정']
+ const bands=[
+  [255,255,238,183,9,43],[249,225,98,28,31,66],[254,186,26,44,130,172],
+  [17,38,25,187,244,190],[9,20,155,242,250,217],[17,42,183,168,44,119],
+  [255,254,254,253,249,245],[28,40,33,42,43,55]
+ ]
+ const ks=bands.map(row=>row.map(v=>(255-v)**2/(510*v)))
+ const strength=[1,.94,.87,.85,.72,.88,2.35,.53]
+ const one=i=>names.map((_,j)=>i===j?4:0)
+ const sum=q=>q.reduce((a,b)=>a+b,0)
+ function rgb(q){
+  const a=[0,0,0,0,0,0]
+  let t=0
+  for(let i=0;i<8;i++){
+   if(!q[i])continue
+   const w=q[i]*strength[i];t+=w
+   for(let j=0;j<6;j++)a[j]+=ks[i][j]*w
+  }
+  if(!t)return [255,255,255]
+  const f=i=>{const k=a[i]/t;return 255/(1+k+Math.sqrt(k*k+2*k))}
+  return [0,2,4].map(i=>Math.round((f(i)+f(i+1))*.5))
+ }
+ function css(q){return '#'+rgb(q).map(x=>x.toString(16).padStart(2,'0')).join('')}
+ function lab(q){return toLab(rgb(q))}
+ function toLab(values){
+  const [r,g,b]=values.map(x=>x/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+  const f=v=>v>(6/29)**3?Math.cbrt(v):v*841/108+4/29
+  const x=f((.4124564*r+.3575761*g+.1804375*b)/.95047)
+  const y=f(.2126729*r+.7151522*g+.072175*b)
+  const z=f((.0193339*r+.119192*g+.9503041*b)/1.08883)
+  return [116*y-16,500*(x-y),200*(y-z)]
+ }
+ function delta([l,a,b],[L,A,B]){
+  const rad=Math.PI/180,cos=x=>Math.cos(x*rad),sin=x=>Math.sin(x*rad)
+  const gain=x=>Math.sqrt(x**7/(x**7+25**7))
+  const factor=1+.5*(1-gain((Math.hypot(a,b)+Math.hypot(A,B))/2))
+  a*=factor;A*=factor
+  const c=Math.hypot(a,b),C=Math.hypot(A,B),m=(c+C)/2
+  const h=(Math.atan2(b,a)/rad+360)%360,H=(Math.atan2(B,A)/rad+360)%360
+  let d=H-h,v=h+H
+  if(!c||!C)d=0
+  else{if(Math.abs(d)>180){d+=d>0?-360:360;v+=v<360?360:-360}v/=2}
+  const t=1-.17*cos(v-30)+.24*cos(2*v)+.32*cos(3*v+6)-.2*cos(4*v-63)
+  const u=((l+L)/2-50)**2
+  const dl=(L-l)/(1+.015*u/Math.sqrt(20+u)),dc=(C-c)/(1+.045*m)
+  const dh=2*Math.sqrt(c*C)*sin(d/2)/(1+.015*m*t)
+  return Math.sqrt(dl*dl+dc*dc+dh*dh-2*gain(m)*sin(60*Math.exp(-(((v-275)/25)**2)))*dc*dh)
+ }
+ function points(x){
+  const curve=[[0,1000],[.8,990],[3,950],[10,800],[30,400],[70,0]]
+  for(let i=1;i<curve.length;i++){
+   const [a,b]=curve[i-1],[c,d]=curve[i]
+   if(x<=c)return Math.floor(b+(d-b)*(x-a)/(c-a)+1e-9)
+  }
+  return 0
+ }
+ const score=(q,target)=>sum(q)?points(delta(lab(q),lab(target))):-1
+ const levels=[[[0,1,3,6],2,2,2,5],[[0,1,2,3,4,6],2,3,4,9],[[0,1,2,3,4,5,6,7],3,4,6,14],[[0,1,2,3,4,5,6,7],4,5,8,18]]
+ function mission(level,seed,previous=[]){
+  const random=rng(seed),pick=n=>Math.floor(random()*n)
+  const [ids,lo,hi,min,max]=levels[level]
+  for(let attempt=0;attempt<300;attempt++){
+   const pool=ids.slice(),k=lo+pick(hi-lo+1),q=one(-1)
+   const used=Array.from({length:k},()=>pool.splice(pick(pool.length),1)[0])
+   const total=min+pick(max-min+1)
+   for(const i of used)q[i]=4
+   for(let j=k;j<total;j++)q[used[pick(k)]]+=4
+   if(ids.some(i=>score(one(i),q)>=950)||previous.some(p=>score(p,q)>840))continue
+   if(level>=2&&attempt<120&&used.some(i=>score(q.map((v,j)=>j===i?0:v),q)>=950))continue
+   return q
+  }
+  return [4,0,0,4,0,0,0,0]
+ }
+ const integer=(v,max)=>Number.isInteger(v)&&v>=0&&v<=max
+ const validQ=q=>Array.isArray(q)&&q.length===8&&q.every(v=>integer(v,1024))
+ const validPickup=pair=>Array.isArray(pair)&&pair.length===2&&pair.every(rgb=>
+  Array.isArray(rgb)&&rgb.length===3&&rgb.every(byte=>integer(byte,255)))
+ function valid(r){
+  return !!r&&r.format==='ImpastoPaint'&&r.version===1&&r.profile==='studio-eight-v1'&&r.mixer==='ks6-v1'&&r.renderer===1&&
+   typeof r.name==='string'&&r.name.length<=40&&validQ(r.pigmentsQ4)&&sum(r.pigmentsQ4)>0&&
+   (r.brush?.pickup===undefined||validPickup(r.brush.pickup))&&
+   (r.brush?.split===undefined||typeof r.brush.split==='boolean')&&
+   (r.brush?.finite===undefined||typeof r.brush.finite==='boolean')&&
+   integer(r.medium?.amountQ4,1024)&&integer(r.brush?.loadPct,100)&&r.brush.loadPct>0&&['dry','wet'].includes(r.surface)&&
+   (r.material==='watercolor'&&r.medium.kind==='water'&&r.brush.kind==='round'||
+    r.material==='oil'&&['fluid','gel'].includes(r.medium.kind)&&['flat','knife'].includes(r.brush.kind))
+ }
+ function recipe(q,mode='water',amount=0,load=65,wet=false,name=''){
+  return {format:'ImpastoPaint',version:1,profile:'studio-eight-v1',mixer:'ks6-v1',renderer:1,
+   name:name.slice(0,40),pigmentsQ4:q.slice(),material:mode==='water'?'watercolor':'oil',
+   medium:{kind:mode,amountQ4:amount},brush:{kind:mode==='water'?'round':mode==='gel'?'knife':'flat',loadPct:load},
+   surface:wet?'wet':'dry'}
+ }
+ // Stable ordering also fixes the two sides of a stroke when quantities tie.
+ function pair(q){
+  const ids=q.map((n,i)=>i).filter(i=>q[i]).sort((a,b)=>q[b]-q[a]||a-b)
+  return ids.length>1?ids.slice(0,2):null
+ }
+ function params(r){
+  const p=sum(r.pigmentsQ4),m=r.medium.amountQ4/(p+r.medium.amountQ4||1),water=r.material==='watercolor'
+  const wet=water&&r.surface==='wet',gel=r.medium.kind==='gel'
+  return {water,wet,gel,m,white:r.pigmentsQ4[6]/(p||1),load:r.brush.loadPct/100,
+   width:water?1+m*(wet?.68:.22):gel?1:1+.15*m}
+ }
+ // CSS Color Module Level 4, named sRGB coordinates, https://www.w3.org/TR/css-color-4/#named-colors
+ // Copyright © 2026 World Wide Web Consortium. https://www.w3.org/copyright/software-license-2023/
+ // Changes: resolved CSS keywords via Canvas, collapsed aliases, authored Korean labels
+ // and added the studio's own paint and swatch anchors. Provided as-is without warranty.
+ const chart={"191970":"밤하늘","663399":"가지보라","696969":"진회색","708090":"먹구름색","778899":"푸른회색","800000":"밤색","800080":"자주","808000":"올리브","808080":"회색","f0f8ff":"얼음하늘","faebd7":"바닐라","00ffff":"밝은청록","7fffd4":"맑은민트","f0ffff":"물빛하양","f5f5dc":"베이지","ffe4c4":"살구크림","000000":"검정","ffebcd":"아몬드","0000ff":"파랑","8a2be2":"푸른보라","a52a2a":"적갈색","deb887":"모래색","5f9ea0":"잿빛청록","7fff00":"형광연두","d2691e":"황갈색","ff7f50":"산호색","6495ed":"수레국화","fff8dc":"옥수수빛","dc143c":"진홍색","00008b":"짙은파랑","008b8b":"짙은청록","b8860b":"진한황토","a9a9a9":"잿빛회색","006400":"진초록","bdb76b":"겨자색","8b008b":"진자주","556b2f":"쑥색","ff8c00":"진주황","9932cc":"포도보라","8b0000":"짙은빨강","e9967a":"감빛살구","8fbc8f":"풀잎초록","483d8b":"밤보라","2f4f4f":"짙은쑥빛","00ced1":"푸른청록","9400d3":"진보라","ff1493":"진분홍","00bfff":"진하늘","1e90ff":"맑은파랑","b22222":"벽돌색","fffaf0":"우윳빛","228b22":"숲초록","ff00ff":"자홍색","dcdcdc":"구름회색","f8f8ff":"푸른하양","ffd700":"황금색","daa520":"꿀색","008000":"초록","adff2f":"연두","f0fff0":"민트하양","ff69b4":"핫핑크","cd5c5c":"말린장미","4b0082":"남보라","fffff0":"아이보리","f0e68c":"밀짚색","e6e6fa":"라벤더","fff0f5":"분홍하양","7cfc00":"잔디연두","fffacd":"레몬크림","add8e6":"연하늘","f08080":"산호분홍","e0ffff":"연한물빛","fafad2":"크림노랑","90ee90":"새싹초록","d3d3d3":"연회색","ffb6c1":"벚꽃분홍","ffa07a":"연어살구","20b2aa":"바다청록","87cefa":"하늘색","b0c4de":"안개파랑","ffffe0":"연노랑","00ff00":"형광초록","32cd32":"잔디초록","faf0e6":"아마색","66cdaa":"옥빛초록","0000cd":"진파랑","ba55d3":"난초보라","9370db":"제비보라","3cb371":"비취색","7b68ee":"보랏빛파랑","00fa9a":"민트초록","48d1cc":"청록","c71585":"꽃자주","f5fffa":"민트크림","ffe4e1":"연분홍","ffe4b5":"복숭아빛","ffdead":"연한살구","000080":"남색","fdf5e6":"크림색","6b8e23":"이끼초록","ffa500":"주황","ff4500":"다홍색","da70d6":"꽃분홍","eee8aa":"연한겨자","98fb98":"연한초록","afeeee":"연한청록","db7093":"장미분홍","ffefd5":"살구우유","ffdab9":"복숭아색","cd853f":"캐러멜","ffc0cb":"분홍","dda0dd":"자두분홍","b0e0e6":"물빛하늘","ff0000":"빨강","bc8f8f":"분홍갈색","4169e1":"왕파랑","8b4513":"고동색","fa8072":"연어색","f4a460":"황토색","2e8b57":"바다초록","fff5ee":"조개빛","a0522d":"흙갈색","c0c0c0":"은회색","87ceeb":"하늘색","6a5acd":"보라파랑","fffafa":"눈하양","00ff7f":"봄초록","4682b4":"바다파랑","d2b48c":"모래갈색","008080":"청록","d8bfd8":"연보라","ff6347":"토마토색","40e0d0":"청록민트","ee82ee":"연자주","f5deb3":"밀색","ffffff":"하양","f5f5f5":"흐린하양","ffff00":"노랑","9acd32":"풀빛연두"}
+ const anchors={"262b37": "먹색", "ffffff": "하양", "9b6348": "갈색", "ea4252": "빨강", "ff863d": "주황", "ffcb36": "노랑", "99ce49": "연두", "28ad86": "초록", "59d5e1": "청록", "389bff": "파랑", "414bc9": "남색", "9856cf": "보라", "f15ca9": "분홍", "ffb2ac": "살구", "ffe7ac": "크림", "cceba1": "연한 초록", "ace3fa": "하늘", "c7b7fa": "연보라", "a4a8b3": "회색", "ee3943": "빨강", "ffd42b": "노랑", "245ee8": "파랑", "242339": "검정", "24b977": "초록", "a35cdd": "보라", "ff8736": "주황", "4a801f": "풀잎색", "88533d": "흙갈색", "563b35": "초콜릿", "462b58": "짙은보라", "341c26": "검붉은색", "635f42": "카키색", "284720": "짙은초록", "424e52": "먹회색", "47423b": "잿빛갈색", "37343f": "먹보라", "d9864f": "감귤색", "807330": "올리브", "72913b": "풀색", "f1691d": "주황", "965078": "자줏빛", "e3b79a": "살구베이지"}
+ for(let i=0;i<8;i++)anchors[css(one(i)).slice(1)]=names[i]
+ const colors=Object.entries({...chart,...anchors})
+ const chips=colors.map(([key,text])=>[toLab([0,2,4].map(i=>parseInt(key.slice(i,i+2),16))),text])
+ const labels=new Map(colors)
+ function label(value){
+  if(!value)return '사진 색'
+  const rgb=typeof value==='string'?[1,3,5].map(i=>parseInt(value.slice(i,i+2),16)):value
+  if(!Array.isArray(rgb)||rgb.length!==3||!rgb.every(Number.isFinite))return '내 색'
+  const safe=rgb.map(v=>Math.max(0,Math.min(255,Math.round(v))))
+  const key=safe.map(n=>n.toString(16).padStart(2,'0')).join('')
+  if(labels.has(key))return labels.get(key)
+  const sample=toLab(safe)
+  let shortest=Infinity,word=''
+  for(const [point,text] of chips){
+   const distance=delta(point,sample)
+   if(distance<shortest){shortest=distance;word=text}
+  }
+  if(labels.size>=1024)labels.delete(labels.keys().next().value)
+  labels.set(key,word)
+  return word
+ }
+ function pairLabels(r){
+  if(!r?.brush?.split)return null
+  return r.brush.pickup?.map(label)||pair(r.pigmentsQ4)?.map(i=>names[i])||null
+ }
+ return {label,pairLabels,names,one,sum,pair,rgb,css,lab,delta,points,score,levels,mission,validQ,valid,recipe,params}
+})()
+let loadedPaint=null
+function hasPaint(actions,state){
+ return !!state.paintRecipe||actions.some(g=>g.some(p=>p.recipe))||state.future?.some(g=>g.some(p=>p.recipe))
 }
 
 ;
@@ -1487,15 +1990,15 @@ const StudioAudio=(()=>{
  }
  function create(host){
   const storageKey='impasto-audio-v1'
-  let enabled=true,level=55,volumes={},ctx,master,pending=null,seq=0,epoch=0
+  let continuous=false,enabled=true,level=55,volumes={},ctx,master,pending=null,seq=0,epoch=0
   let previewTimer
   const cache=new Map(),playing=new Set()
   try{
    const saved=JSON.parse(host.localStorage.getItem(storageKey))
-   if(saved){enabled=saved.enabled!==false;if(Number.isFinite(saved.level))level=Math.round(unit(saved.level/100)*100);if(saved.volumes&&typeof saved.volumes==='object'&&!Array.isArray(saved.volumes))volumes=saved.volumes}
+   if(saved){continuous=saved.continuous===true;enabled=saved.enabled!==false;if(Number.isFinite(saved.level))level=Math.round(unit(saved.level/100)*100);if(saved.volumes&&typeof saved.volumes==='object'&&!Array.isArray(saved.volumes))volumes=saved.volumes}
   }catch{}
   function remember(){
-   try{host.localStorage.setItem(storageKey,JSON.stringify({enabled,volumes,level}))}catch{}
+   try{host.localStorage.setItem(storageKey,JSON.stringify({enabled,volumes,level,continuous}))}catch{}
   }
  function volume(id){
   const legacy={mandala:'petals',starshower:'rainbow'}
@@ -1596,6 +2099,10 @@ const StudioAudio=(()=>{
    if(!enabled||!level||!volume(id))return false
    unlock()
    if(!ctx||!master)return false
+   if(opts.drag&&!continuous){
+    if(performance.now()-lastTap<165)return true
+    opts={...opts,drag:false,power:Math.min(.42,opts.power??.35)}
+   }
    if(opts.drag){
     if(ctx.state!=='running')return false
     const material=id==='pen'?(opts.nib||'felt'):id
@@ -1640,11 +2147,12 @@ const StudioAudio=(()=>{
    previewTimer=setTimeout(()=>play(id,{...opts,preview:true}),210)
   }
   return {unlock,stop,endStroke,play,preview,volume,releaseGesture,setLevel,
-   get level(){return level},
+   get level(){return level},get continuous(){return continuous},
+   setContinuous(value){endStroke();continuous=!!value;remember()},
    get enabled(){return enabled},
    setEnabled(value){stop();enabled=!!value;if(enabled&&!level)setLevel(55);remember();if(enabled)unlock()},
    setVolume(id,value){volumes[id]=Math.round(unit(value/100)*100);if(!volumes[id])stop();remember()},
-   reset(){stop();volumes={};setLevel(55)}
+   reset(){stop();continuous=false;volumes={};setLevel(55)}
   }
  }
  return {create,voice,render,profile,rate,basics,materials,texture,motion,example}
@@ -1661,7 +2169,9 @@ const nibs={
 }
 let activeNib='pencil',family='draw',lastImpact=0
 let nibSizes=Object.fromEntries(Object.entries(nibs).map(([id,v])=>[id,v[1]]))
-function penName(){return activeNib==='custom'?(doc?.tips?.[selectedTip]?.name||'내 붓'):nibs[activeNib][0]}
+function penName(){
+ if(typeof loadedPaint!=='undefined'&&loadedPaint&&activeNib==='water')return loadedPaint.material==='watercolor'?'수채화':loadedPaint.medium.kind==='gel'?'유화 나이프':'유화붓'
+ return activeNib==='custom'?(doc?.tips?.[selectedTip]?.name||'내 붓'):nibs[activeNib][0]}
 function nibArt(id){
  if(id==='custom')id='water'
  const c=nibs[id][2],brush=id==='water',pen=id==='pencil',w=brush?6:pen?8:id==='felt'?9:12
@@ -1682,7 +2192,7 @@ function showFamily(i){
   $(id).classList.remove('active');$(id).setAttribute('aria-pressed','false')
  }
  $('penMenu').textContent='붓 종류 고르기'
- $('tool5').innerHTML=nibArt(activeNib)+'<span>붓 종류 ⌄</span>'
+ $('tool5').innerHTML=nibArt(activeNib)+'<span>'+(loadedPaint?penName():'붓 종류')+' ⌄</span>'
  $('tool5').title='붓 종류 · '+penName()
  $('writeTab').setAttribute('aria-pressed',draw)
  $('impactTab').setAttribute('aria-pressed',!draw)
@@ -1704,6 +2214,7 @@ function openBrushes(my=false){
   }
   demo.light()
   on('nib-'+id,()=>{
+   loadedPaint=null
    selectTool(5)
    nibSizes[activeNib]=settings[5][0];activeNib=id;settings[5][0]=nibSizes[id]
    selectTool(5);dialog.close();save();note(title+' · '+settings[5][0]+' px',900)
@@ -1763,7 +2274,7 @@ function editSize(){
   if(!typing)number.value=value
   $('oneLess').disabled=value<=low;$('oneMore').disabled=value>=cap
   $('widthEnd').textContent=cap+' px'
-  $('sizeGuide').textContent=typing&&n!==value?value+' px로 적용돼요.':'오른쪽 막대를 잡고 왼쪽으로 빼서 위아래로 움직이면 조금씩 바뀌어요.'
+  $('sizeGuide').textContent=typing&&n!==value?value+' px로 적용돼요.':'크기 막대를 잡고 캔버스 쪽으로 당겨 위아래로 움직이면 조금씩 바뀌어요.'
   bar.style.setProperty('--v',100*(value-low)/(cap-low)+'%')
   for(const step of steps)$('cap'+step).setAttribute('aria-pressed',step===cap)
  }
@@ -1780,6 +2291,220 @@ function editSize(){
  })
  sync(value)
 }
+
+;
+'use strict'
+// A pointer's source, never its pressure alone, decides whether it is a pen.
+// Input preferences stay on this device. Saved marks already contain their radii.
+const PenInput=(()=>{
+ const modes={autoInput:'auto',handInput:'hand',stylusOnly:'pen'}
+ const pref='impasto-pen-response-v1'
+ const labels={fixed:'고정',normal:'보통',soft:'가볍게'}
+ const range={pencil:.81,felt:.72,highlight:.36,marker:.55,water:.9,custom:.58}
+ let mode='auto',response='normal'
+ try{
+  const saved=window.localStorage?.getItem(pref)
+  if(Object.hasOwn(labels,saved))response=saved
+ }catch{}
+ function setMode(next){
+  mode=next
+  const locked=mode==='pen'
+  $('unlockTouch').hidden=false
+  $('unlockTouch').setAttribute('aria-pressed',locked)
+  $('handQuick').setAttribute('aria-pressed',mode==='hand')
+  $('unlockTouch').title=locked?'펜 전용 해제 · 자동 모드':'펜 전용'
+  $('handQuick').title=mode==='hand'?'손 모드 해제 · 자동 모드':'손 모드 · 한 손가락으로 이동'
+  document.body.classList.toggle('penOnly',locked)
+ }
+ function raw(e){
+  return Number.isFinite(e.pressure)&&e.pressure>0&&e.pressure<=1?e.pressure:null
+ }
+ // Convert the stylus axis to a bounded vector in paper space. Upright
+ // default values from a mouse or an unsupported tablet stay neutral.
+ function pose(e){
+  if(e.pointerType!=='pen')return null
+  const rad=Math.PI/180
+  const tilt=a=>Number.isFinite(a)&&Math.abs(a)<=90?Math.tan(clamp(a,-89.9,89.9)*rad):0
+  let x=tilt(e.tiltX),y=tilt(e.tiltY)
+  const norm=Math.hypot(x,y,1)
+  x/=norm;y/=norm
+  if(!x&&!y&&Number.isFinite(e.azimuthAngle)&&e.altitudeAngle>=0&&e.altitudeAngle<=Math.PI/2){
+   const amount=Math.cos(e.altitudeAngle)
+   x=amount*Math.cos(e.azimuthAngle);y=amount*Math.sin(e.azimuthAngle)
+  }
+  const roll=Number.isFinite(e.twist)&&e.twist>=0&&e.twist<360?e.twist*rad:0
+  if(Math.hypot(x,y)<.015){x=0;y=0}
+  return [x,y,roll]
+ }
+ function track(s,e){
+  if(!s?.pen||e.pointerType!=='pen'||e.type==='pointerup'||e.type==='pointercancel')return
+  const p=pose(e),a=s.axis
+  if(!p||!a)return
+  // Unwrap across 359° -> 0°. Filter jitter, including at fixed pressure.
+  const diff=p[2]-a[2]
+  const spin=Math.atan2(Math.sin(diff),Math.cos(diff))
+  s.axis=[a[0]+.68*(p[0]-a[0]),a[1]+.68*(p[1]-a[1]),a[2]+.8*spin]
+  s.maxTilt=Math.max(s.maxTilt,Math.hypot(p[0],p[1]))
+  s.rolled||=p[2]!==0
+ }
+ function orientation(s){
+  if(!s?.axis)return
+  const prev=s.lastAxis,now=s.axis
+  s.lastAxis=now
+  if(!prev.some(Boolean)&&!now.some(Boolean))return
+  // Keep all angles small in the portable stroke without changing the arc.
+  const phase=Math.atan2(Math.sin(prev[2]),Math.cos(prev[2]))
+  return [prev[0],prev[1],phase,now[0],now[1],phase+(now[2]-prev[2])]
+ }
+
+ function begin(e){
+  const pen=e.pointerType==='pen'
+  const active=pen&&mode!=='hand'&&response!=='fixed'
+  const v=pen?raw(e):null
+  // 0.5 is the Pointer Events default for a contact with no pressure sensor.
+  // Hold the selected width until a real pressure sample arrives.
+  const value=active&&v!==.5?v:null
+  const axis=pose(e)
+  return {pen,active,value,start:value,curve:response,axis,lastAxis:axis,
+   maxTilt:axis?Math.hypot(axis[0],axis[1]):0,rolled:!!axis?.[2]}
+ }
+ function update(state,e){
+  track(state,e)
+  const v=raw(e)
+  if(!state?.active||v===null)return
+  if(state.value===null){
+   if(v!==.5){state.start=state.value=v;state.justAcquired=true}
+  }else state.value+=.72*(v-state.value)
+ }
+ function size(state,nib,start=false){
+  const v=start?state?.start:state?.value
+  if(v==null)return 1
+  const f=Math.min(1,v/(state.curve==='soft' ? .58 : .95))
+  const level=state.curve==='soft'?Math.sqrt(f):f*(1.28-.28*f)
+  return 1-(range[nib]??.72)*(1-level)
+ }
+ function segment(p,stroke,nib){
+  const state=stroke.input
+  if(!state?.active)return
+  const base=p.r
+  // A very fine brush should still leave a visible hairline.
+  const r0=stroke.lastRadius??Math.max(.5,base*size(state,nib,true))
+  p.r=Math.max(.5,base*size(state,nib))
+  p.r0=state.justAcquired?p.r:r0
+  stroke.lastRadius=p.r
+  state.justAcquired=false
+ }
+ function ignore(e){return mode==='pen'&&e.pointerType==='touch'}
+ function wire(sync){
+  for(const [id,name] of Object.entries(modes))on(id,()=>{setMode(name);sync()})
+  on('pressurePanel',testPad)
+ }
+ function display(){
+  for(const [id,name] of Object.entries(modes))
+   $(id).setAttribute('aria-pressed',mode===name)
+  $('inputHelp').textContent=mode==='hand'?'손가락으로 이동하고 두 손가락으로 확대해요. 펜은 고정 굵기예요.':
+   mode==='pen'?'펜만 그려요. 확대하려면 손 모드를 눌러요.':
+   '손가락은 일정하게, 펜은 필압을 따라 그려요.'
+  if(response==='fixed'&&mode!=='hand')$('inputHelp').textContent=mode==='pen'?'펜은 고정 굵기예요. 손가락은 캔버스에서 쉬어요.':'손가락과 펜 모두 고정 굵기예요.'
+  $('responseName').textContent=mode==='hand'?'고정':labels[response]
+ }
+ function testPad(){
+  modal('펜 필압',`<div class="penLab">
+   <div class="penLevels" role="group" aria-label="펜 굵기 반응">
+    <button id="sense-fixed">고정</button><button id="sense-normal">보통</button><button id="sense-soft">가볍게</button>
+   </div>
+   <p id="senseHelp"></p>
+   <div class="penSample">
+    <canvas id="penPad" width="960" height="360" aria-label="펜과 손가락 시험 영역"></canvas>
+    <span id="padHint">여기에 힘을 바꿔 가며 그어 보세요</span>
+   </div>
+   <div class="penRead"><strong id="inputKind">입력 대기</strong><span id="pressureRead">필압</span><button id="padClear">지우기</button></div>
+   <div class="pressureMeter"><div id="pressureFill"></div></div>
+   <p id="senseStatus" role="status"></p>
+   <button class="primary" id="padDone">그림으로 돌아가기</button>
+  </div>`)
+  $('backHub').hidden=false
+  const c=$('penPad'),ctx=c.getContext('2d')
+  let trial=null
+  function refresh(){
+   for(const name of Object.keys(labels))$('sense-'+name).setAttribute('aria-pressed',name===(mode==='hand'?'fixed':response))
+   $('senseHelp').textContent=mode==='hand'?'손 모드라서 굵기가 일정해요. 보통이나 가볍게를 누르면 자동 모드로 바뀌어요.':
+    response==='fixed'?'펜을 누르는 힘에 상관없이 같은 굵기로 그려요.':
+    response==='soft'?'살짝 눌러도 굵어져요. 손에 힘을 덜 줘도 돼요.':'펜을 살짝 대면 가늘고, 꾹 누르면 굵어져요.'
+  }
+  function clear(){
+   ctx.clearRect(0,0,c.width,c.height)
+   $('padHint').hidden=false
+   $('pressureRead').textContent='필압'
+   $('inputKind').textContent='입력 대기'
+   $('pressureFill').style.width='0%'
+   $('senseStatus').textContent='펜을 기울이고 돌리며 그어 보세요. 입력값은 그림에 남지 않아요.'
+  }
+  for(const name of Object.keys(labels))on('sense-'+name,()=>{
+   if(trial)return
+   response=name
+   if(mode==='hand'&&name!=='fixed')setMode('auto')
+   try{window.localStorage?.setItem(pref,name)}catch{}
+   refresh();clear()
+  })
+  function axisText(s){
+   const tilt=Math.round(Math.asin(clamp(s.maxTilt))*180/Math.PI)
+   const angle=Math.round((s.axis[2]*180/Math.PI%360+360)%360)%360
+   return '최대 기울기 '+tilt+'° · '+(s.rolled?'축 회전 '+angle+'°':'축 회전 미감지')
+  }
+  function sample(e){
+   const rect=c.getBoundingClientRect(),s=trial.s
+   const x=clamp((e.clientX-rect.left)/rect.width)*c.width,y=clamp((e.clientY-rect.top)/rect.height)*c.height
+   update(s,e)
+   const r=24*size(s,'water')
+   const prev=trial.last||{x,y,r},n=Math.max(1,Math.ceil(Math.hypot(x-prev.x,y-prev.y)/2))
+   ctx.fillStyle=s.pen?'#205f64':'#b74f37'
+   ctx.beginPath()
+   for(let i=1;i<=n;i++){
+    const t=i/n,a=prev.x+t*(x-prev.x),b=prev.y+t*(y-prev.y),radius=prev.r+t*(r-prev.r)
+    ctx.moveTo(a+radius,b);ctx.arc(a,b,radius,0,tau)
+   }
+   ctx.fill()
+   trial.last={x,y,r}
+   if(s.pen)$('senseStatus').textContent=axisText(s)
+   const v=s.pen?raw(e):null
+   if(v!=null){
+    trial.min=Math.min(trial.min,v);trial.max=Math.max(trial.max,v)
+    const pct=Math.round(v*100)+'%'
+    $('pressureRead').textContent=(trial.max-trial.min>.005?'필압 ':'입력값 ')+pct
+    $('pressureFill').style.width=pct
+   }
+  }
+  c.onpointerdown=e=>{
+   if(e.button!==0||trial&&(trial.s.pen||e.pointerType!=='pen'))return
+   e.preventDefault();c.setPointerCapture(e.pointerId)
+   trial={id:e.pointerId,s:begin(e),min:1,max:0}
+   $('padHint').hidden=true
+   $('inputKind').textContent=trial.s.pen?'펜':e.pointerType==='touch'?'손가락':'마우스'
+   $('pressureRead').textContent=trial.s.pen?'필압 대기':'고정 굵기'
+   $('pressureFill').style.width='0%'
+   $('senseStatus').textContent=trial.s.pen?'약하게 눌렀다가 조금씩 힘을 주세요.':'손가락과 마우스에는 필압을 적용하지 않아요.'
+   sample(e)
+  }
+  c.onpointermove=e=>{if(trial?.id===e.pointerId)sample(e)}
+  c.onpointerup=c.onpointercancel=c.onlostpointercapture=e=>{
+   if(trial?.id!==e.pointerId)return
+   const {min,max,s}=trial
+   if(s.pen){
+    const change=max-min>.005
+    if(!change){$('pressureRead').textContent='변화 없음';$('pressureFill').style.width='0%'}
+    $('senseStatus').textContent=change?'필압 변화 감지 · '+Math.round(min*100)+'–'+Math.round(max*100)+'%'+(s.active?'':' · 현재 굵기 고정'):
+     '필압 변화가 없어요.'
+    $('senseStatus').textContent+=' · '+axisText(s)
+   }
+   trial=null
+  }
+  on('padClear',()=>{if(!trial)clear()})
+  on('padDone',()=>dialog.close())
+  refresh();clear()
+ }
+ return {begin,update,size,segment,orientation,ignore,wire,display,setMode,get mode(){return mode},get response(){return response}}
+})()
 
 ;
 'use strict';
@@ -1849,9 +2574,19 @@ let panelTab='settings',lastInk='#ff705d',sampled='#eacdbb',sizeTimer,sizeDrag=n
 function syncInk(){
  let value=color||sampled
  document.documentElement.style.setProperty('--ink',value)
- $('inkName').textContent=color?value.toUpperCase():'사진 색'
- $('inkButton').title=(color||'사진 색')+' · 색 고르기'
- $('tune').setAttribute('aria-label',(color||'사진 색')+' · 색상과 도구 설정')
+ const sides=Pigment.pairLabels(loadedPaint)
+ const known=Pigment.label(value),word=sides?sides.join(' · '):known
+ const title=magic==='rainbow'?'무지개':(color?'':'사진 색 · ')+word
+ $('railInk').textContent=magic==='rainbow'?'무지개':sides?sides.join('·'):known
+ $('inkButton').setAttribute('aria-label',title+' · 색 고르기')
+ $('inkName').textContent=title
+ $('sampleInk').title=title+' · '+value.toUpperCase()
+ $('inkButton').title=title+' · 색 고르기'
+ $('tune').title=title+' · 색상과 도구 설정'
+ $('tune').setAttribute('aria-label',$('tune').title)
+ const picked=sides&&(loadedPaint.brush.pickup||Pigment.pair(loadedPaint.pigmentsQ4).map(i=>Pigment.rgb(Pigment.one(i))))
+ const face=picked?'linear-gradient(120deg,rgb('+picked[0]+') 49%,rgb('+picked[1]+') 51%)':value
+ document.documentElement.style.setProperty('--ink-face',face)
  document.body.classList.toggle('from-photo',!color)
 }
 function atPoint(pt){
@@ -1888,7 +2623,7 @@ function drawer(open,tab=panelTab){
  if(open)setPicking(false)
  const changed=document.body.classList.contains('expanded')!==open
  document.body.classList.toggle('expanded',open);$('tune').setAttribute('aria-expanded',open)
- if(open&&tab==='color'&&doc){extraSwatches();window.refreshPins?.()}
+ if(open&&tab==='color'&&doc){$('activePaint').hidden=!loadedPaint;extraSwatches();window.refreshPins?.()}
  panelTab=tab;panel()
  if(changed&&paint)refit()
 }
@@ -1923,7 +2658,7 @@ quick.onpointermove=e=>{
  let d=sizeDrag;if(!d||d.id!==e.pointerId)return
  d.moved||=Math.abs(e.clientY-d.origin)>2
  if(!d.moved)return
- const fine=d.x-e.clientX>52
+ const fine=DeskUI.left?e.clientX-d.x>52:d.x-e.clientX>52
  d.frac=clamp(d.frac+(fine ? .15 : 1)*(d.y-e.clientY)/Math.max(110,$('track').clientHeight));d.y=e.clientY
  changeSize(sizeFromFraction(d.frac,d.lo,d.hi))
  if(fine){hint();$('sizeValue').textContent+=' · 미세 조절'}
@@ -1971,12 +2706,14 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)fx.stop()})
 window.addEventListener('pagehide',fx.stop)
 window.addEventListener('touchend',fx.releaseGesture,{passive:true})
 function selectTool(i){
+ if(doc)DeskUI.beforeTool(i)
+ if(i!==5||activeNib!=="water")loadedPaint=null
  if(down)cancel()
  fx.stop();setPicking(false)
  if(magic)endMagic()
  tool=i;names.forEach((_,k)=>{$('tool'+k).classList.toggle('active',i===k);$('tool'+k).setAttribute('aria-pressed',i===k)})
  $('sizeHint').hidden=true
- $('toolTitle').textContent=i===5?penName():titles[i];$('ranges').replaceChildren();$('bucketHelp').hidden=i!==6;$('reset').hidden=i===6
+ $('toolTitle').textContent=i===5?penName():titles[i];$('ranges').replaceChildren();$('bucketHelp').hidden=$('bucketSettings').hidden=i!==6;$('reset').hidden=i===6
  if(i===6&&!color)setColor(lastInk)
  $('auto').disabled=!!doc?.manual||i===6
  ;['크기','점도','튐 정도','누르는 힘'].slice(0,i===6?0:i>=4?1:4).forEach((s,j)=>$('ranges').append(range('r'+j,s,settings[i][j],j?0:minWidth(i),j?100:Math.max(settings[i][0],sizeLimit()),j?'%':' px',v=>{
@@ -1984,7 +2721,7 @@ function selectTool(i){
   settings[i][j]=v;if(!j){updateSize();hint()}
   hearChange()
  })))
- showFamily(i);panel()
+ showFamily(i);panel();syncInk()
 }
 names.forEach((_,i)=>on('tool'+i,()=>{
  if(down||sizeDrag)return
@@ -1992,7 +2729,7 @@ names.forEach((_,i)=>on('tool'+i,()=>{
  if(i===5){openBrushes();return}
  if(tool===i){const tab=i===6?'color':'settings';drawer(!document.body.classList.contains('expanded')||panelTab!==tab,tab);return}
  selectTool(i)
- if(i===6){drawer(true,'color');note(doc?.layers.active?sheetTitle(doc.layers.active)+' 층에 그린 선 안쪽을 톡!':'색을 고르고 선 안쪽을 톡!',1800)}
+ if(i===6){drawer(true,'color');note('선 안쪽을 톡! · 설정에서 틈새를 조절해요.',1800)}
  else drawer(i<4,'settings')
  }));selectTool(5)
 on('writeTab',()=>{selectTool(5);drawer(false)})
@@ -2011,16 +2748,21 @@ on('reset',()=>{
  }
  save();note('도구 설정을 복원했어요')
 })
-const inkNames=['먹색','하양','갈색','빨강','주황','노랑','연두','초록','청록','파랑','남색','보라','분홍','살구','크림','연한 초록','하늘','연보라','회색']
 const palette=['#262b37','#ffffff','#9b6348','#ea4252','#ff863d','#ffcb36','#99ce49','#28ad86','#59d5e1','#389bff','#414bc9','#9856cf','#f15ca9','#ffb2ac','#ffe7ac','#cceba1','#ace3fa','#c7b7fa','#a4a8b3']
 function setColor(c){
+ if(loadedPaint){
+  loadedPaint=null;updateSize()
+  $('toolTitle').textContent=penName()
+  $('tool5').querySelector('span').textContent='붓 종류 ⌄'
+ }
  previousInk=null;$('oldInk').hidden=true
  if((magic==='rainbow'||magic==='starshower')&&c!==color)selectTool(5)
  if(magic.startsWith('stamp')&&c&&c!==color)stampTint=true
  color=c;window.refreshPins?.();if(c){lastInk=c;$('customInk').value=c;$('picker').value=c}
  syncInk();$('auto').classList.toggle('active',!c);$('fixed').classList.toggle('active',!!c)
  $('palette').replaceChildren()
- ;[...palette,null].forEach(v=>{let el=document.createElement('button');el.title=v?inkNames[palette.indexOf(v)]:'사용자 색상';el.setAttribute('aria-label',el.title)
+ ;[...palette,null].forEach(v=>{let el=document.createElement('button');el.title=v?Pigment.label(v):'사용자 색상';el.setAttribute('aria-label',el.title)
+ el.setAttribute('aria-pressed',!!c&&(v===c||(!v&&!palette.includes(c))))
  if(v)el.style.background=v;else el.innerHTML=icon('plus')
  el.classList.toggle('active',!!c&&(v===c||(!v&&!palette.includes(c))))
  el.onclick=()=>{if(!v){$('picker').click();return}setColor(v);drawer(false)}
@@ -2057,12 +2799,12 @@ function zoom(r,x,y,cx=x,cy=y){
 on('fit',layout);on('percent',layout)
 ;['less','more'].forEach((id,i)=>on(id,()=>zoom(i?1.25:.8,tx+paint.w*scale/2,ty+paint.h*scale/2)))
 stage.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.002),e.clientX-stage.getBoundingClientRect().left,e.clientY-stage.getBoundingClientRect().top)},{passive:false})
-window.onresize=()=>{if(paint){cancel();layout()}}
+window.onresize=()=>{if(paint){cancel();finish();refit()}}
 function grid(){
- $('cells').textContent=paint.nx+' × '+paint.ny+' 격자';$('mesh').style.backgroundSize=100/paint.nx+'% '+100/paint.ny+'%';$('mesh').style.display=showGrid?'block':'none';$('grid').classList.toggle('on',showGrid)
+ $('cells').textContent=paint.nx+' × '+paint.ny+' 격자';$('mesh').style.backgroundSize=100/paint.nx+'% '+100/paint.ny+'%';$('mesh').style.display=showGrid?'block':'none';$('grid').classList.toggle('on',showGrid);$('grid').setAttribute('aria-pressed',showGrid)
 }
 on('grid',()=>{showGrid=!showGrid;grid()})
-function original(v){compare=v;$('axis').hidden=v;$('guide').style.display=v?'block':'none';$('compare').classList.toggle('on',v);if(v)note('원본 비교 중 · 다시 누르면 작품으로 돌아가요')}
+function original(v){compare=v;$('axis').hidden=v;$('guide').style.display=v?'block':'none';$('compare').classList.toggle('on',v);$('compare').setAttribute('aria-pressed',v);if(v)note('원본 비교 중 · 다시 누르면 작품으로 돌아가요')}
 on('compare',()=>original(!compare))
 let paintedSamples=0
 function controls(){
@@ -2074,6 +2816,7 @@ function replay(){
  paint.resetAll()
  const trail={}
  for(let list of historyList)for(let p of list){if(p.cols!==cols){paint.setGrid(p.cols);cols=p.cols}paint.impact(p,1,trail)}
+ paint.endSweep?.()
  if(cols!==doc.cols)paint.setGrid(cols=doc.cols);paint.light();controls()
 }
 on('undo',()=>{
@@ -2095,7 +2838,8 @@ on('redo',()=>{
   else RecentPaint.begin(paint)
   const trail={}
   for(const p of group){if(p.cols!==cols)paint.setGrid(cols=p.cols);paint.impact(p,1,trail)}
-  if(cols!==doc.cols)paint.setGrid(cols=doc.cols)
+  paint.endSweep?.()
+ if(cols!==doc.cols)paint.setGrid(cols=doc.cols)
   if(!RecentPaint.commit(group,true))paint.light()
   historyList.push(group)
   controls();save()
@@ -2110,11 +2854,12 @@ async function renderSaved(paint,historyList,doc){
  for(const group of historyList)for(const p of group){
   if(p.cols!==cols)paint.setGrid(cols=p.cols)
   paint.impact(p,1,trail)
-  if(((++n&31)===0||p.r>160)&&performance.now()-since>22){
+  if(((++n&31)===0||p.r>160||p.tool===6)&&performance.now()-since>22){
    if(dialog.open)heading.textContent='그림을 펼치는 중 · '+n.toLocaleString()+'점'
    await new Promise(r=>setTimeout(r,0));since=performance.now()
   }
  }
+ paint.endSweep?.()
  if(cols!==doc.cols)paint.setGrid(cols=doc.cols)
  heading.textContent=title
  paint.light()
@@ -2139,12 +2884,18 @@ function load(src){
 function sample(name){
  return {title:name==='rabbit'?'토끼의 꿈':'초록빛 미소',src:name+'.webp',ref:name+'-art.webp',mode:'ref',paper:'#efe7d7',cols:60}
 }
-async function install(data,actions=[]){
+async function install(data,actions=[],undone=[]){
  // Prepare the entire work offscreen. A bad image, brush or replay must
  // leave the current paint buffers, desk, undo history and journal intact.
  if(data.src.startsWith('data:'))embeddedImage(data.src)
  const [img,ref]=await Promise.all([load(data.src),data.ref?load(data.ref):null])
  const ratio=2048/Math.max(img.width,img.height),w=Math.max(1,Math.round(img.width*ratio)),h=Math.max(1,Math.round(img.height*ratio))
+ for(const g of undone){
+  const rec=g[0]?.region
+  if(!rec)continue
+  if(rec.w!==w||rec.h!==h)throw Error('복원 크기가 달라요.')
+  FillRecord.scan(rec)
+ }
  const guide=canvas(w,h),next=new Paint(canvas(w,h),w,h,pixels(img,w,h,guide))
  if(data.cols!==60)next.setGrid(data.cols)
  next.tips=data.tips;next.layers=data.layers??{active:0,show:[true,true],locked:[false,false],opacity:100}
@@ -2160,6 +2911,7 @@ async function install(data,actions=[]){
  guide.width=guide.height=1
  RecentPaint.clear();Journal.begin()
  if(magic)endMagic()
+ DeskUI.reset()
  if(activeNib==='custom'){
   nibSizes.custom=settings[5][0];activeNib='pencil';settings[5][0]=nibSizes.pencil
  }
@@ -2208,8 +2960,13 @@ function storageStatus(failed,reason='자동 저장이 안 돼요. 저장에서 
  $('album').classList.toggle('warn',failed)
  control.title=failed?'자동 저장 실패 · 작품 파일로 저장':'작품 저장'
  control.setAttribute('aria-label',control.title)
+ DeskUI.status()
 }
-function save(){return Journal.saveNow()}
+function save(){
+ const job=Journal.saveNow()
+ DeskUI.track(job)
+ return job
+}
 function blankSheet(){
  const width=stage.clientWidth||1024,height=stage.clientHeight||768,ratio=Math.min(1,2048/Math.max(width,height))
  const c=canvas(Math.max(1,Math.round(width*ratio)),Math.max(1,Math.round(height*ratio))),ctx=c.getContext('2d')
@@ -2230,6 +2987,7 @@ async function start(){
    req.onsuccess=()=>closed?req.result.close():resolve(req.result)
   }),5500,'저장소 열기 시간 초과')
   db=connection
+  db.onclose=()=>{if(db===connection)stopStorage('저장소 연결이 끊겼어요. 작품 파일로 먼저 저장해 주세요.')}
   db.onversionchange=()=>{if(db===connection)stopStorage('다른 창에서 저장소를 바꿨어요. 파일로 저장하세요.')}
   previous=await within(Journal.loadLast(),12000,'저장된 그림 읽기 시간 초과')
   SavedColors.load().catch(()=>{})
@@ -2238,7 +2996,7 @@ async function start(){
  }
  if(previous)try{
   const {doc:data,actions,desk}=previous
-  await install(data,actions);if(desk)restoreDesk(desk)
+  await install(data,actions,desk?.future);if(desk)restoreDesk(desk)
   return
  }catch{
   stopStorage('지난 그림을 열지 못해 자동 저장을 멈췄어요. 새 그림은 파일로 저장해 주세요.')
@@ -2252,6 +3010,7 @@ function pair(){
  let [a,b]=pointers.values();return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
 }
 function rollbackGesture(){
+ paint?.endSweep?.()
  paint?.preview?.close(true)
  if(!down?.list.length){RecentPaint.stop();return}
  RecentPaint.commit(down.list)
@@ -2263,7 +3022,14 @@ function cancel(){
  rollbackGesture()
  down=null;pinch=null;pointers.clear();$('cursor').style.display='none'
 }
-function force(){return strength(clamp(Math.max(down.pressure,.10+(performance.now()-down.time)/930)))}
+function penStrength(){
+ // Contact duration drives impact play, never a freehand brush.
+ return strength(down.input?.value??.55)
+}
+function force(){
+ if(tool===5&&!isShape()&&!isTrail())return penStrength()
+ return strength(clamp(Math.max(down.pressure,.10+(performance.now()-down.time)/930)))
+}
 function movingSound(dist,power){
  if(down.released)return
  const now=performance.now()
@@ -2279,7 +3045,7 @@ function ring(){
  if(!down||down.list.length||tool===6)return;
  let cursor=$('cursor'),f=force(),d=radius(f)*scale*2;
  Object.assign(cursor.style,{display:'block',left:down.start.x*scale+'px',top:down.start.y*scale+'px',width:d+'px',height:d+'px',background:tool===4?'transparent':'conic-gradient(#ff935c77 '+f*360+'deg,transparent 0)'})
- if(f<1&&tool!==4)requestAnimationFrame(ring)
+ if(f<1&&tool!==4&&(tool!==5||isTrail()))requestAnimationFrame(ring)
 }
 function point(pt,a,power,drag=false){
  return {...pt,a,tool,power,cols,layer:doc.layers.active,r:radius(power)*(drag&&tool===0?.73:1),vis:settings[tool][1]/100,splash:settings[tool][2]/100,seed:Math.floor(Math.random()*4294967296),color:color?hex(color):null}
@@ -2306,6 +3072,7 @@ stage.onpointerdown=e=>{
  e.preventDefault();if(!paint||e.button!==0||sizeDrag||switching||document.body.classList.contains('busy'))return
  // A touch arriving while a pen is down is usually the heel of a hand.
  // Do not enter pinch mode or cancel the in-progress pen stroke.
+ if(PenInput.ignore(e)||SmartBucket.active)return
  if(down?.pencil&&e.pointerType==='touch')return
  if(e.pointerType==='pen'&&pointers.size&&!down?.pencil)cancel()
  $('sizeHint').hidden=true;finish()
@@ -2316,6 +3083,8 @@ stage.onpointerdown=e=>{
   rollbackGesture()
   $('shapeGuide').setAttribute('hidden','');down=null;$('cursor').style.display='none';pinch=pair();return
  }
+ // Keep this contact for two-finger zoom, without starting a stroke.
+ if(PenInput.mode==='hand'&&e.pointerType==='touch')return
  let start=loc(pt)
  if(compare){original(false);return}
  if(start.x<0||start.x>=paint.w||start.y<0||start.y>=paint.h)return
@@ -2337,12 +3106,18 @@ stage.onpointerdown=e=>{
  fx.stop();fx.unlock();atPoint(start)
  RecentPaint.begin(paint)
  if(tool===4||tool===5)paint.preview=new StrokePreview(paint)
- down={time:performance.now(),start,last:start,pencil:e.pointerType==='pen',pressure:e.pointerType==='pen'?e.pressure||0:0,list:[]};if(isShape())previewShape(start);else ring()
+ down={time:performance.now(),start,last:start,pencil:e.pointerType==='pen',input:PenInput.begin(e),pressure:0,list:[]}
+ down.pressure=down.input.value??0
+ if(isShape())previewShape(start);else ring()
 }
 stage.onpointermove=e=>{
  if(!pointers.has(e.pointerId))return
  const bounds=stage.getBoundingClientRect()
  const pt={x:e.clientX-bounds.left,y:e.clientY-bounds.top}
+ if(PenInput.mode==='hand'&&e.pointerType==='touch'&&pointers.size===1){
+  const prev=pointers.get(e.pointerId)
+  tx+=pt.x-prev.x;ty+=pt.y-prev.y;position()
+ }
  pointers.set(e.pointerId,pt)
  if(pointers.size>=2&&pinch){
   let mid=pair();zoom(mid.d/pinch.d,pinch.x,pinch.y,mid.x,mid.y);pinch=mid;return
@@ -2350,13 +3125,13 @@ stage.onpointermove=e=>{
  if(!down)return
  // Preserve a fast curve between browser events. Bound work per event and
  // always take the actual endpoint, including on a browser without this API.
- if(down.pencil&&!down.released&&tool===5&&!magic&&!isShape()&&activeNib!=='custom'&&settings[5][0]<=100){
+ if(down.pencil&&!down.released&&(tool===4||tool===5&&!magic&&!isShape()&&activeNib!=='custom')){
   let samples
   try{samples=e.getCoalescedEvents?.()}catch{}
   if(samples?.length){
    const last=samples[samples.length-1]
    const n=samples.length-Number(last.clientX===e.clientX&&last.clientY===e.clientY)
-   const take=Math.min(n,5)
+   const take=Math.min(n,settings[tool][0]>100?2:5)
    for(let i=0;i<take;i++){
     const sample=samples[Math.floor((i+.5)*n/take)]
     moveSample(sample,{x:sample.clientX-bounds.left,y:sample.clientY-bounds.top})
@@ -2370,13 +3145,16 @@ function moveSample(e,pt){
   if(!down.limit)note('아주 긴 선이에요. 손을 뗐다가 이어 그려 주세요.',4100)
   down.limit=true;return
  }
- if(e.pointerType==='pen')down.pressure=Math.max(down.pressure,e.pressure||0)
+ if(down.pencil&&!down.released){
+  PenInput.update(down.input,e)
+  down.pressure=Math.max(down.pressure,down.input.value??0)
+ }
  if(tool===6||magic.startsWith('stamp')&&!stampTrail)return
  if(isShape()){previewShape(loc(pt));return}
  let q=loc(pt),dx=q.x-down.last.x,dy=q.y-down.last.y,dist=Math.hypot(dx,dy)
  if(q.x<0||q.x>=paint.w||q.y<0||q.y>=paint.h||(tool<4&&dist*scale<5&&!down.list.length))return
  if(tool!==4)atPoint(q)
- let power=strength(e.pointerType==='pen'?clamp(e.pressure||down.pressure,.11,1):Math.min(.65,.22+(performance.now()-down.time)/2400))
+ let power=tool===5&&!isTrail()?penStrength():strength(down.input.value??Math.min(.65,.22+(performance.now()-down.time)/2400))
  if(tool===5){
   // Avoid re-rasterising a large disk for every sub-pixel move.
   // Each kept sample still draws the entire segment and the release joins the end.
@@ -2417,7 +3195,7 @@ stage.onpointerup=e=>{
  if(!pointers.has(e.pointerId))return
  fx.endStroke()
  if(down&&pointers.has(e.pointerId)){
-  if(!down.sounded)fx.play(currentVoice(),soundParams(force()))
+  if(tool!==6&&!down.sounded)fx.play(currentVoice(),soundParams(force()))
   down.released=true
  }
  if(tool===4&&down)stage.onpointermove(e)
@@ -2426,16 +3204,21 @@ stage.onpointerup=e=>{
   stage.onpointermove(e)
   const gap=Math.hypot(down.start.x-down.last.x,down.start.y-down.last.y)
   if(gap>0&&gap*scale<5&&down.far&&!isTrail()&&activeNib!=='custom'){
-   drawPen(down.start,0,down.last)
+   drawPen(down.start,penStrength(),down.last)
   }
  }
  if(isShape()&&down&&pointers.has(e.pointerId))commitShape(loc(coords(e)))
  if(!pointers.delete(e.pointerId))return
  if(pointers.size<2)pinch=null
+ else if(pinch)pinch=pair()
  if(!down)return
  $('cursor').style.display='none'
+ if(tool===6){
+  const p=point(down.start,0,.5)
+  RecentPaint.stop();down=null;SmartBucket.start(p);return
+ }
  if(!down.list.length&&tool===5)drawPen(down.start,force())
- paint.preview?.close()
+ paint.preview?.close();paint.endSweep?.()
  if(!down.list.length&&tool===5){RecentPaint.stop();down=null;return}
  if(!down.list.length){let p=point(down.start,-.76+(Math.random()-.5)*.54,force());down.list.push(p);strike(p)}
  paintedSamples+=down.list.length;RecentPaint.commit(down.list);historyList.push(down.list);future=[];down=null;controls();save();drawer(false)
@@ -2451,11 +3234,13 @@ for(let event of ['contextmenu','dragstart','selectstart','gesturestart','gestur
 }
 document.addEventListener('touchmove',e=>{if(!e.target.closest('dialog,aside')||e.touches.length>1)e.preventDefault()},{passive:false})
 document.addEventListener('keydown',e=>{
- if(dialog.open||document.body.classList.contains('busy')||switching)return
+ if(document.getElementById("paintLab")?.open||SmartBucket.active||dialog.open||document.body.classList.contains('busy')||switching||e.isComposing||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'&&!down&&!sizeDrag){e.preventDefault();saveWork();return}
  if(e.key==='Escape'){setPicking(false);original(false);drawer(false)}
 })
 function modal(title,html){
+ DeskUI.disposePanel?.()
  setPicking(false)
  $('backHub').hidden=true
  finish();cancel();drawer(false);$('heading').textContent=title;$('content').innerHTML=html;
@@ -2523,7 +3308,7 @@ async function readPicture(input,outline){
 $('file').onchange=e=>readPicture(e.target,false)
 $('outlineFile').onchange=e=>readPicture(e.target,true)
 function blankSetup(){
- modal('빈 캔버스','<label class="row">화면 비율<select id="aspect"><option value="screen">화면 가득</option><option value="4/3">가로 4:3</option><option value="3/4">세로 3:4</option><option value="1/1">정사각형</option></select></label><label class="customInk">바탕색<input type="color" id="paperInk" value="#fffaf0"></label><p>화면 가득은 지금 보이는 작업 공간에 맞춰요. 오른쪽 동그라미를 누르면 색을 바꿀 수 있어요.</p><button class="primary" id="createBlank">작품 시작</button>')
+ modal('빈 캔버스','<label class="row">화면 비율<select id="aspect"><option value="screen">화면 가득</option><option value="4/3">가로 4:3</option><option value="3/4">세로 3:4</option><option value="1/1">정사각형</option></select></label><label class="customInk">바탕색<input type="color" id="paperInk" value="#fffaf0"></label><p>화면 가득은 지금 보이는 작업 공간에 맞춰요. 도구 막대의 동그라미를 누르면 색을 바꿀 수 있어요.</p><button class="primary" id="createBlank">작품 시작</button>')
  on('createBlank',async()=>{
  let [w,h]=$('aspect').value==='screen'?[stage.clientWidth,stage.clientHeight]:$('aspect').value.split('/').map(Number),paper=$('paperInk').value,c=canvas(w,h);let ctx=c.getContext('2d');ctx.fillStyle=paper;ctx.fillRect(0,0,w,h)
  $('createBlank').disabled=true
@@ -2562,7 +3347,9 @@ function setup(data,fresh){
   }
   $('content').append(cut)
  }
- swatches();mode.onchange=refresh;refresh();load(data.src).then(img=>{image=img;if(preview.isConnected)refresh()})
+ swatches();mode.onchange=refresh;refresh();load(data.src).then(img=>{image=img;if(preview.isConnected)refresh()}).catch(()=>{
+  if(preview.isConnected&&dialog.open)desc.textContent='미리보기를 준비할 수 없어요. 다른 사진을 선택해 주세요.'
+ })
  on('apply',async()=>{
   dialog.classList.add('working');$('apply').disabled=true;$('apply').textContent='캔버스 준비 중…'
   await new Promise(r=>setTimeout(r,35))
@@ -2578,7 +3365,7 @@ on('sourceBtn',()=>{
  $('density').append(range('densityInput','긴 쪽 격자 수',cols,12,180,'칸',v=>value=v))
  on('changeGrid',()=>{paint.setGrid(cols=doc.cols=value);grid();save();dialog.close();note($('cells').textContent+' 적용')});on('replace',gallery)
 })
-on('help',()=>modal('작업실 사용법 · v14.4','<p>위쪽 도구함에서 붓, 그림 놀이, 편집, 저장을 바로 열어요. 스피커를 누르면 소리가 꺼지고, 도구함에서 전체 음량과 도구별 소리를 조절할 수 있어요.</p><p>신기한 펜에서 레인보우 스타샤워와 만다라를 만나요. 별빛은 검은 새 종이에서 시작해요. 새 작품을 누르면 같은 놀이를 계속할 수 있어요. 만다라에서는 오른쪽 톱니를 눌러 새 설정으로 다시 시작해요. 보관을 고르면 내 그림에 남아요. 버리기를 고르면 마지막 보관 이후의 작업만 사라져요. 안내선은 완성 이미지에 남지 않아요.</p><p>도구함 → 선택·이동에서 네모 또는 올가미로 그림을 골라 옮겨요. 레이어에서 새 그림 층을 만들 수 있어요. 사진을 열 때 배경 자동 제거를 선택하면 주인공만 따로 그릴 수 있어요.</p><p>새 작품에서 사진, 빈 캔버스, 색칠 도안을 고르세요. 토끼와 개구리의 예시 완성작은 제공된 이미지예요.</p><p>오른쪽 색을 누르면 팔레트가 열려요. ‘색 추출’을 고른 뒤 그림을 짚으면 같은 색을 쓸 수 있어요. 크기 막대 어디든 잡고 위로 밀면 굵어지고 아래로 밀면 가늘어져요. 아래 왼쪽의 px 숫자를 누르면 굵기를 직접 쓰거나 최대 크기를 바꿀 수 있어요. 오른쪽 막대를 잡고 왼쪽으로 조금 빼서 위아래로 밀면 더 천천히 변해요.</p><p>붓 종류 → 가져오기에서 다른 앱의 붓끝이나 PNG를 불러와요. 시험 칸에 그려 보고 간격과 진하기를 고른 뒤 ‘저장하고 쓰기’를 누르세요. 시험 중인 붓은 앱을 닫기 전에 보관하세요. ‘직접 그리기’로 나만의 붓도 만들 수 있어요. 내 붓은 이 브라우저에 보관해요.</p><p>위쪽 스피커는 전체 효과음을 켜고 꺼요. 그리기에서 ‘붓 종류’를 눌러 연필이나 물감붓을 골라요. 물감 놀이에서는 망치로 물감을 터뜨려요. 망치·나이프·붓·스펀지는 누르는 힘도 바꿀 수 있어요.</p><p>아래 도장에서 모양과 색을 골라요. ‘줄줄이’를 켜고 밀면 여러 개가 찍혀요. 신기한 펜에는 무지개와 별빛, 거품이 있어요. 활동에서 도형을 고르고 끌어서 크기를 정해요. ‘뭐 그릴까?’에서 주제를 고르면 오른쪽 전구로 힌트를 다시 볼 수 있어요. 아래 그리기를 누르면 펜으로 돌아와요. 도안에서는 펜이 처음 닿은 칸에만 그려져요.</p><p>페인트통은 닫힌 선 안쪽을 톡 누르면 색이 차요. 선이 열려 색이 새면 실행 취소하고 틈을 막아 주세요.</p><p>망치는 짧게 탭하면 작게, 길게 눌렀다 떼면 크게 퍼져요. 펜의 필압도 반영해요. 나이프나 붓은 원하는 방향으로 밀어 보세요.</p><p>두 손가락으로 확대하고 이동해요. 상단의 격자 버튼은 색을 가져올 칸을, 그 옆 버튼은 원본 사진을 보여줘요.</p><p>상단 레이어에서 그림이나 꾸미기를 골라요. 지우개와 페인트통은 선택한 층에만 적용돼요. 색칠할 테두리도 같은 층에 그려 주세요. 눈은 숨기기, 자물쇠는 잠그기예요. 실행 취소는 두 층에서 그린 순서대로 작동해요. 내 그림에서 이어 그리거나 사본을 만들어요. 활동의 ‘그린 과정 보기’로 그린 순서를 다시 볼 수 있어요. 저장으로 .impasto 파일을 간직하고 내 그림의 파일 열기에서 다시 열어요. 글씨에서 글을 입력하고 미리보기를 끌어 옮겨요. 레이어에서 다시 고쳐 쓰거나 꾸미기 층에 합쳐요. 합친 뒤 실행 취소하면 다시 편집할 수 있어요. 공유에서 PNG, 투명 PNG, JPG를 골라요.</p><h3>내 그림과 개인 정보</h3><p>그림과 원본 사진은 이 기기의 웹 저장소에 저장돼요. 홈 화면에 설치하기 전에 내 그림의 저장 공간에서 전체 백업을 받아 두세요. 방문 기록과 사이트 데이터를 삭제하면 그림이 사라질 수 있어요. 소중한 그림은 .impasto 파일로도 저장해 두세요. 이 파일에는 원본 사진과 숨긴 층, 사용한 붓 모양이 포함돼요. 공유를 열 때마다 작가 기록은 꺼져요. 켜면 받는 사람이 필명과 작품 ID, 내보낸 시각을 읽을 수 있어요. 서명도 이번 그림에서만 뺄 수 있어요. 별명을 쓰고 공유하기 전에는 어른과 함께 확인해요.</p><button class="primary" id="ok">확인</button>'))
+on('help',()=>DeskUI.help())
 dialog.addEventListener('keydown',e=>{
  if(dialog.classList.contains('working')&&['Enter',' '].includes(e.key))e.preventDefault()
 })
@@ -2587,7 +3374,9 @@ window.addEventListener('DOMContentLoaded',async()=>{
  document.body.classList.add('busy')
  try{
   await start()
+  DeskUI.status()
   $('startup').hidden=true
+  PaintBridge.receive()
  }catch{
   $('bootStatus').textContent='작업실을 열지 못했어요. 기존 그림은 지우지 않고 다시 시도할 수 있어요.'
  }finally{document.body.classList.remove('busy')}
@@ -2618,7 +3407,7 @@ function activate(v,silent=false){
  if(stamp||special){
   penSize=settings[5][0];settings[5][0]=stamp?stampSize:wonderSizes[v];selectTool(5)
  }
- setColor(color||lastInk);magic=v;updateSize()
+ setColor(color||lastInk);magic=v;updateSize();syncInk()
  $('play').classList.toggle('on',!!shapeNames[v]);$('axis').className=v
  if(v==='mandala'){Patterns.guide();Patterns.syncGear()}
  document.body.classList.toggle('rainbow',v==='rainbow')
@@ -2635,7 +3424,7 @@ function activate(v,silent=false){
  original(false)
  if(silent)return
  dialog.close()
- note(shapeNames[v]?'손을 대고 끌어서 모양을 만들어요':stamp?(stampTrail?'꾹 누르고 밀면 도장이 줄줄이 찍혀요':'원하는 곳에 톡! 오른쪽에서 크기를 바꿔요'):v?tips[v]:'그리기 도구로 돌아왔어요')
+ note(shapeNames[v]?'손을 대고 끌어서 모양을 만들어요':stamp?(stampTrail?'꾹 누르고 밀면 도장이 줄줄이 찍혀요':'원하는 곳에 톡! 막대로 크기를 바꿔요'):v?tips[v]:'그리기 도구로 돌아왔어요')
 }
 function playMenu(){Toolbox.show()}
 on('play',playMenu)
@@ -2655,14 +3444,32 @@ function drawPen(q,power,from){
  if(isTrail()){drawTrail(q,power,from);return}
  const p=point(q,0,power),n=magic==='mirror'?2:magic==='petals'?6:1
  if(!magic){p.nib=activeNib;p.begin=!down.list.length}
+ PenInput.segment(p,down,magic?'felt':activeNib)
+ if(!magic&&activeNib==='water'&&loadedPaint){
+  p.recipe=loadedPaint
+  const width=Pigment.params(loadedPaint).width
+  p.r=Math.min(400,p.r*width)
+  if(p.r0)p.r0=Math.min(400,p.r0*width)
+ }
+ // New marks opt in. Legacy work still replays with its original renderer.
+ if(magic==='rainbow'||!magic&&['pencil','marker','water'].includes(activeNib)){
+  p.sweep=true;p.begin=!down.list.length
+  p.power0=down.lastStrength??(down.input?.start!=null?strength(down.input.start):power)
+  down.lastStrength=power
+  if(p.recipe?.brush.split){
+   const pose=PenInput.orientation(down.input)
+   if(pose)p.pose=pose
+  }
+ }
  if(magic==='rainbow'){
+  p.spectrum=(down.distance||0)%660
   down.distance=(down.distance||0)+(from?Math.hypot(q.x-from.x,q.y-from.y):0)
   p.color=[0,2,4].map(i=>Math.round(154+101*Math.cos(tau*(down.distance/660-i/6))))
  }
 
  for(let j=0;j<n;j++){
   const b=transformPen(q,j,n),a=from?transformPen(from,j,n):b
-  const pad=p.r+5,l=Math.max(0,Math.floor(Math.min(a.x,b.x)-pad)),t=Math.max(0,Math.floor(Math.min(a.y,b.y)-pad))
+  const pad=Math.max(p.r,p.r0||0)+5,l=Math.max(0,Math.floor(Math.min(a.x,b.x)-pad)),t=Math.max(0,Math.floor(Math.min(a.y,b.y)-pad))
   const r=Math.min(paint.w,Math.ceil(Math.max(a.x,b.x)+pad)),h=Math.min(paint.h,Math.ceil(Math.max(a.y,b.y)+pad))
   if(r<=l||h<=t)continue
   const op={...p,...b,from:a}
@@ -2706,15 +3513,16 @@ function archive(){return Journal.archive()}
 let switching=false
 // A single confirmation protects unsaved work. It never deletes an album entry.
 function confirmDiscard(proceed,back,merge=false){
- modal(merge?'원본을 보관하지 않고 합칠까요?':'지금 그림을 버릴까요?',`<div class="miniPrompt workDecision">
+ modal(merge?'원본을 보관하지 않고 합칠까요?':'지금 그림을 버릴까요?',`<div class="miniPrompt workDecision confirmWork">
   <img id="decisionPreview" alt="지금 그리는 그림">
   <strong id="decisionTitle"></strong>
   <p>${merge?'보이는 그림만 남고 지금의 층과 편집 기록은 사라져요.':'보관하지 않은 내용은 <b>되돌릴 수 없어요.</b>'}<br>예전에 보관한 그림과 저장한 파일은 그대로 남아요.</p>
   <button id="undoDiscard">돌아가기</button>
-  <button id="discardNow" class="discardChoice">${merge?'보관하지 않고 합치기':'네, 버릴게요'}</button>
+  <button id="discardNow" class="discardChoice">${merge?'보관하지 않고 합치기':'<span aria-hidden="true">🗑️</span> 네, 버릴게요'}</button>
+  <button id="stopDiscard">취소</button>
  </div>`)
  $('decisionPreview').src=thumbnail().src;$('decisionTitle').textContent=doc.title
- on('undoDiscard',back);on('discardNow',proceed)
+ on('undoDiscard',back);on('discardNow',proceed);on('stopDiscard',()=>dialog.close())
 }
 function askBeforeSwitch(failed=false){
  // Await the same dialog so dependent actions (e.g. opening the cutout editor)
@@ -2735,7 +3543,7 @@ function askBeforeSwitch(failed=false){
     <strong id="decisionTitle"></strong>
     <p>${failed?'작품 파일로 저장하거나, 보관하지 않고 넘어갈 수 있어요.':'보관하면 ‘내 그림’에서 다시 열 수 있어요.'}</p>
     ${failed?'<button id="keepLocal" class="primary">작품 파일로 저장</button>':'<button class="primary" id="keepCurrent">보관하고 계속</button>'}
-    <button id="leave" class="discardChoice">버리고 계속</button>
+    <button id="leave" class="discardChoice"><span aria-hidden="true">🗑️</span> 버리고 계속</button>
     <button id="stay">취소</button>
    </div>`)
    $('decisionPreview').src=thumbnail().src;$('decisionTitle').textContent=doc.title
@@ -2767,7 +3575,7 @@ async function switchWork(data,actions=[],decision='ask',state=null,afterInstall
   }
   // install prepares the next bitmap off screen. Never delete the draft
   // up front. A failed decode must leave the old canvas and journal intact.
-  await install(data,actions)
+  await install(data,actions,state?.future)
   if(state)restoreDesk(state)
   if(afterInstall)afterInstall()
   await save();dialog.close()
@@ -2792,16 +3600,23 @@ async function openAlbum(){
  $('cover').src=thumbnail().src;$('editTitle').textContent=doc.title+' · 이름 바꾸기'
  on('duplicate',async()=>{
   const copy={...doc,uid:newID(),title:doc.title.slice(0,39)+' 사본'}
+  const desk=deskState()
+  desk.future=future.slice()
+  if(doc.tips)copy.tips=doc.tips.slice()
   delete copy.workId
-  if(await switchWork(copy,historyList.slice(),'keep'))note('사본에 이어 그려 보세요')
+  if(await switchWork(copy,historyList.slice(),'keep',desk))note('사본에 이어 그려 보세요')
  })
  try{
   const rows=await Journal.tiles()
   if(!pieces.isConnected)return
   for(let tile of rows.filter(t=>t.uid!==doc.uid).sort((a,b)=>b.time-a.time)){
    const card=document.createElement('div'),button=document.createElement('button'),img=new Image(),label=document.createElement('span'),remove=document.createElement('button')
-   img.src=tile.src;img.alt='';label.textContent=tile.title
-   button.append(img,label);if(tile.bytes){const sz=document.createElement('small');sz.textContent='약 '+prettyBytes(tile.bytes);button.append(sz)}remove.textContent='삭제';remove.setAttribute('aria-label',tile.title+' 삭제')
+   img.loading='lazy';img.decoding='async';img.src=tile.src;img.alt='';label.textContent=tile.title
+   button.append(img,label);if(tile.time||tile.bytes){
+    const sz=document.createElement('small')
+    sz.textContent=[tile.time?new Date(tile.time).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'',tile.bytes?prettyBytes(tile.bytes):''].filter(Boolean).join(' · ')
+    button.append(sz)
+   }remove.textContent='삭제';remove.setAttribute('aria-label',tile.title+' 삭제')
    card.append(button,remove);pieces.append(card)
    button.onclick=async()=>{
     button.disabled=true
@@ -3092,7 +3907,7 @@ const Patterns=(()=>{
  function mandala(o,op,a,b,stroke,emit){
   const w=paint.w,h=paint.h,dist=Math.hypot(b.x-a.x,b.y-a.y)
   let length=stroke.travelled||0
-  const period=Math.max(10,op.r*(o.stroke==='dot'?3.1:8))
+  const period=Math.max(10,(stroke.patternRadius??op.r)*(o.stroke==='dot'?3.1:8))
   function pair(t0,t1){
    const start=copies(o,a.x+(b.x-a.x)*t0,a.y+(b.y-a.y)*t0,w,h)
    const end=copies(o,a.x+(b.x-a.x)*t1,a.y+(b.y-a.y)*t1,w,h)
@@ -3100,6 +3915,10 @@ const Patterns=(()=>{
    for(let j=0;j<end.length;j++){
     const [x,y]=end[j],[u,v]=start[j]
     const p={...op,x,y,from:{x:u,y:v}}
+    if(op.r0!==undefined){
+     p.r0=op.r0+(op.r-op.r0)*t0
+     p.r=op.r0+(op.r-op.r0)*t1
+    }
     if(o.spectrum)p.color=hue((length+t0*dist)*.52%360)
     if(source){
      const [sx,sy]=source[j].map(Math.floor)
@@ -3144,13 +3963,17 @@ const Patterns=(()=>{
   const p=point(q,0,power),w=paint.w,h=paint.h
   p.color=p.color||paint.sample(q.x,q.y)
   const emit=op=>{
-   const a=op.from||op,pad=op.r+5
+   const a=op.from||op,pad=Math.max(op.r,op.r0||0)+5
    if(down.list.length>=24000||Math.min(a.x,op.x)-pad>=w||Math.min(a.y,op.y)-pad>=h||
     Math.max(a.x,op.x)+pad<0||Math.max(a.y,op.y)+pad<0)return
    paint.impact(op);down.list.push(op);paint.lightLine(a,op,pad)
   }
   if(magic==='starshower')shower(doc.starSky||skyDefault,p,from||q,q,down,emit)
-  else mandala(doc.rosette||defaults,p,from||q,q,down,emit)
+  else {
+   down.patternRadius=p.r
+   PenInput.segment(p,down,'felt')
+   mandala(doc.rosette||defaults,p,from||q,q,down,emit)
+  }
  }
  function skyPreview(c,o){
   const w=c.width=720,h=c.height=374
@@ -3269,14 +4092,14 @@ const Patterns=(()=>{
   if(mode!=='mandala'&&mode!=='starshower')return gallery()
   const sky=mode==='starshower',o={...(sky?doc.starSky:doc.rosette)}
   const name=sky?'스타샤워':'만다라'
-  modal(name+'를 계속할까요?',`<div class="miniPrompt">
+  modal(name+'를 계속할까요?',`<div class="miniPrompt workDecision">
    <div class="miniSample ${sky?'night':''}"><canvas id="${sky?'skyDemo':'roseDemo'}" aria-hidden="true"></canvas></div>
    <strong>${sky?'검은 종이 · '+['별비','오로라','스크래치'][o.style]:summary(o)}</strong>
    <p>같은 설정으로 새 종이를 열어요.</p>
    <button class="primary" id="sameMini">보관하고 ${name} 계속하기</button>
-   <button id="discardMini" class="discardChoice">버리고 ${name} 계속하기</button>
-   <button id="otherMini">다른 새 작품 고르기</button>
-   <button id="cancelMini">지금 그림으로 돌아가기</button></div>`)
+   <button id="discardMini" class="discardChoice"><span aria-hidden="true">🗑️</span> 버리고 ${name} 계속하기</button>
+   <div class="miniActions"><button id="otherMini">다른 새 작품 고르기</button>
+   <button id="cancelMini">지금 그림으로 돌아가기</button></div></div>`)
   if(sky)skyPreview($('skyDemo'),o)
   else preview($('roseDemo'),o)
   on('sameMini',()=>fresh(mode,o,'same','keep'))
@@ -3284,13 +4107,15 @@ const Patterns=(()=>{
   on('otherMini',gallery);on('cancelMini',()=>dialog.close())
  }
  function confirmReset(o){
-  modal('만다라를 새로 시작할까요?',`<div class="miniPrompt">
+  modal('만다라를 새로 시작할까요?',`<div class="miniPrompt workDecision">
+   <img id="decisionPreview" alt="지금 그리는 그림">
    <strong>${summary(o)}</strong>
    <p>다시 시작하면 <b>지금 종이에 그린 내용이 모두 지워져요.</b> 지금 그림을 ‘내 그림’에 남길지 골라 주세요.</p>
    <button class="primary" id="confirmRose">보관하고 새로 시작</button>
-   <button id="discardRose" class="discardChoice">버리고 새로 시작</button>
-   <button id="backRose">설정으로 돌아가기</button>
-   <button id="cancelRose">취소</button></div>`)
+   <button id="discardRose" class="discardChoice"><span aria-hidden="true">🗑️</span> 버리고 새로 시작</button>
+   <div class="miniActions"><button id="backRose">설정으로 돌아가기</button>
+   <button id="cancelRose">취소</button></div></div>`)
+  $('decisionPreview').src=thumbnail().src
   on('confirmRose',()=>fresh('mandala',o,'same','keep'))
   on('discardRose',()=>confirmDiscard(()=>fresh('mandala',o,'same','discard'),()=>confirmReset(o)))
   on('backRose',()=>menu(true,o));on('cancelRose',()=>dialog.close())
@@ -3451,7 +4276,7 @@ function extraSwatches(){
   if(!list.length)continue
   const label=document.createElement('small');label.textContent=title;box.append(label)
   for(const c of list){
-   const b=document.createElement('button');b.style.background=c;b.setAttribute('aria-label',title+' '+c)
+   const b=document.createElement('button');b.style.background=c;b.title=Pigment.label(c);b.setAttribute('aria-label',title+' '+b.title+' '+c)
    b.onclick=()=>{setColor(c);drawer(false)};box.append(b)
   }
  }
@@ -3487,7 +4312,6 @@ on('ideaHint',()=>ideaCard(true))
 // Artist's primaries have tuned midpoint colours. This is a teaching palette,
 // not a prediction of the spectral behaviour of a particular brand of paint.
 const pots=['#ee3943','#ffd42b','#245ee8','#ffffff','#242339','#24b977','#a35cdd','#ff8736']
-const potNames=['빨강','노랑','파랑','하양','검정','초록','보라','주황']
 const blends={'0-1':'#ff8736','0-2':'#a35cdd','1-2':'#24b977','0-5':'#9e663b','1-6':'#a57b47','2-7':'#866655'}
 const asHex=rgb=>'#'+rgb.map(c=>clamp(Math.round(c),0,255).toString(16).padStart(2,'0')).join('')
 function mixPaint(left,right,t){
@@ -3498,7 +4322,7 @@ function mixPaint(left,right,t){
 let mixture=[pots[1],pots[2]],amount=50
 function mixer(){
  const options=Array.from(new Set([...pots,color||lastInk]))
- const tag=c=>potNames[pots.indexOf(c)]||'내 색'
+ const tag=c=>Pigment.label(c)
  let side=0,mixed
  modal('색 섞기',`<div class="mixview"><button id="leftPot"><i></i><span></span></button><b>+</b><button id="rightPot"><i></i><span></span></button><b>=</b><div id="blendResult"><i></i><output aria-live="polite"></output></div></div>
  <div id="mixRatio"></div><p id="mixHint"></p>
@@ -3512,7 +4336,7 @@ function mixer(){
   }
   mixed=mixPaint(mixture[0],mixture[1],amount/100)
   $('blendResult').querySelector('i').style.background=mixed
-  $('blendResult').querySelector('output').textContent=potNames[pots.indexOf(mixed)]||mixed.toUpperCase()
+  $('blendResult').querySelector('output').textContent=Pigment.label(mixed)
   $('mixHint').textContent=(side?'오른쪽':'왼쪽')+'에 넣을 색을 골라요.'
   $('content').querySelectorAll('[data-pot]').forEach(el=>el.setAttribute('aria-pressed',mixture[side]===el.dataset.pot))
   $('mixRatio').querySelector('output').textContent=(100-amount)+'%  +  '+amount+'%'
@@ -3526,7 +4350,12 @@ function mixer(){
  })
  update()
 }
-on('blend',mixer)
+on('blend',()=>PaintBridge.open('mix'))
+on('paletteRail',()=>PaintBridge.tray())
+on('paintShelf',()=>PaintBridge.open('shelf'))
+on('activePaint',()=>PaintBridge.open('mix',loadedPaint))
+on('quizInk',()=>PaintBridge.open('home'))
+on('quickBlend',mixer)
 
 // Play in a separate buffer, sharing only read-only picture data. The order,
 // grid changes and recorded seeds are the same as for undo and reload.
@@ -3604,11 +4433,16 @@ function movie(){
  }
  on('rewind',rewind);on('pause',toggle);on('nextStep',()=>{stop();advance()})
  on('toDraw',()=>dialog.close())
- dialog.addEventListener('close',()=>{
+ function dispose(){
+  if(disposed)return
   disposed=true;clearTimeout(handle);screen.width=screen.height=1
   for(const k of Object.keys(player))delete player[k]
+  dialog.removeEventListener?.('close',dispose)
+  if(DeskUI.disposePanel===dispose)DeskUI.disposePanel=null
   if(screen.isConnected)$('content').replaceChildren()
- },{once:true})
+ }
+ DeskUI.disposePanel=dispose
+ dialog.addEventListener('close',dispose,{once:true})
  show()
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)toggle()
 }
@@ -3676,8 +4510,9 @@ function editor(s){
  modal('손서명','<small>손가락이나 펜으로 서명하세요. 체크무늬는 투명 영역입니다.</small><canvas id="sigPad" width="1000" height="330" aria-label="손서명 입력 영역"></canvas><div class="sigRow"><label class="customInk">잉크<input id="sigColor" type="color"></label><button id="backStroke">한 획 취소</button><button id="clearSig">다시 쓰기</button></div><button class="primary" id="locate">작품에 배치</button><button id="backShare">취소</button>')
  const c=$('sigPad'),ctx=c.getContext('2d');let active=null
  const redraw=()=>{ctx.clearRect(0,0,padW,padH);s.lines.forEach(p=>line(ctx,p,s.ink));$('locate').disabled=$('backStroke').disabled=$('clearSig').disabled=!s.lines.length}
- function point(e){const r=c.getBoundingClientRect();return [clamp((e.clientX-r.left)/r.width)*padW,clamp((e.clientY-r.top)/r.height)*padH,e.pointerType==='pen'?clamp(e.pressure,.1,1):.55]}
- c.onpointerdown=e=>{if(active!==null||e.button!==0)return;e.preventDefault();active=e.pointerId;c.setPointerCapture(active);s.lines.push([point(e)]);redraw()}
+ let input
+ function point(e){PenInput.update(input,e);const r=c.getBoundingClientRect();return [clamp((e.clientX-r.left)/r.width)*padW,clamp((e.clientY-r.top)/r.height)*padH,clamp(input.value??.55,.1,1)]}
+ c.onpointerdown=e=>{if(active!==null||e.button!==0||PenInput.ignore(e))return;e.preventDefault();input=PenInput.begin(e);active=e.pointerId;c.setPointerCapture(active);s.lines.push([point(e)]);redraw()}
  c.onpointermove=e=>{if(active!==e.pointerId)return;const pts=s.lines.at(-1);let samples=e.getCoalescedEvents?.();for(const ev of samples?.length?samples:[e]){let pt=point(ev),last=pts.at(-1);if(Math.hypot(last[0]-pt[0],last[1]-pt[1])<.65)continue;pts.push(pt);line(ctx,[last,pt],s.ink)}}
  c.onpointerup=c.onpointercancel=c.onlostpointercapture=e=>{if(active===e.pointerId)active=null}
  $('sigColor').value=s.ink;$('sigColor').oninput=e=>{s.ink=e.target.value;redraw()}
@@ -4629,7 +5464,7 @@ on('layerBtn',layerMenu)
 
 ;
 'use strict'
-// v5 containers wrap a validated v1–v4, v6, v7 or v8 document. User brush tips require schema v4.
+// v5 containers wrap a validated v1–v4, v6, v7, v8, v9 or v10 document. User brush tips require schema v4.
 // Local album identities are not portable. Each import gets its own entry.
 const projectOpLimit=600000
 // Read dimensions before handing untrusted image bytes to the browser decoder.
@@ -4670,7 +5505,7 @@ function deskState(){
  const toys={kind:stamp||special?magic:'',stampSize:stamp?settings[5][0]:stampSize,stampTint,stampTrail,lastStamp,
   sizes:{...wonderSizes,...(special?{[magic]:settings[5][0]}:{})}}
  if(stamp||special)sizes[5][0]=penSize
- return {...(activeNib==='custom'?{selectedTip}:{}),sizeLimits:{...sizeLimits},toys,activeNib,nibSizes:{...nibSizes,[activeNib]:sizes[5][0]},settings:sizes,tool,color,family,lastImpact,future}
+ return {...(typeof loadedPaint!=="undefined"&&loadedPaint?{paintRecipe:loadedPaint}:{}),...(isShape()?{shape:{kind:magic,regular,solid}}:{}),...(activeNib==='custom'?{selectedTip}:{}),sizeLimits:{...sizeLimits},toys,activeNib,nibSizes:{...nibSizes,[activeNib]:sizes[5][0]},settings:sizes,tool,color,family,lastImpact,future}
 }
 function restoreDesk(state){
  sizeLimits={...state.sizeLimits}
@@ -4685,11 +5520,16 @@ function restoreDesk(state){
   $('stampTool').innerHTML=stickerSVG(lastStamp)+'도장'
   if(t.kind)activate(t.kind,true)
  }
+ if(state.shape){
+  regular=state.shape.regular;solid=state.shape.solid;activate(state.shape.kind,true)
+ }
+ if(state.paintRecipe&&Pigment.valid(state.paintRecipe)&&tool===5&&!magic&&activeNib==='water'){loadedPaint=state.paintRecipe;selectTool(5)}
  future=state.future;controls()
 }
 function layered(data,actions,future=[]){
  return !!data.layers?.order||actions.some(g=>g[0]?.edit)||future.some(g=>g[0]?.edit)
 }
+function hasRegion(a,b=[]){return a.some(g=>g[0]?.region)||b.some(g=>g[0]?.region)}
 function hasWords(actions,future=[]){
  return actions.some(g=>g[0]?.letter)||future.some(g=>g[0]?.letter)
 }
@@ -4700,7 +5540,7 @@ function projectData(title){
  if(!data.tips?.length){
   delete desk.sizeLimits['nib-custom'];delete desk.nibSizes.custom
  }
- return {format:'Impasto',version:data.rosette||data.starSky?8:layered(data,historyList,desk.future)?7:hasWords(historyList,desk.future)?6:data.tips?.length?4:3,doc:data,actions:historyList,desk}
+ return {format:'Impasto',version:hasPaint(historyList,desk)?10:hasRegion(historyList,desk.future)?9:data.rosette||data.starSky?8:layered(data,historyList,desk.future)?7:hasWords(historyList,desk.future)?6:data.tips?.length?4:3,doc:data,actions:historyList,desk}
 }
 function checkProject(obj){
  const need=ok=>{if(!ok)throw Error('invalid project')}
@@ -4709,11 +5549,12 @@ function checkProject(obj){
  const tint=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)
  const nib=v=>typeof v==='string'&&Object.hasOwn(nibs,v)
  const xy=p=>number(p.x,-4096,4096)&&number(p.y,-4096,4096)
- need(obj?.format==='Impasto'&&[1,2,3,4,6,7,8].includes(obj.version))
+ need(obj?.format==='Impasto'&&[1,2,3,4,6,7,8,9,10].includes(obj.version))
  const {doc:d,desk:s}=obj
  need(d&&s&&typeof d==='object'&&!Array.isArray(d)&&typeof s==='object'&&!Array.isArray(s))
- if(d.rosette!==undefined)need(obj.version===8&&Patterns.valid(d.rosette))
- if(d.starSky!==undefined)need(obj.version===8&&Patterns.validSky(d.starSky))
+ if(s.paintRecipe!==undefined)need(obj.version===10&&Pigment.valid(s.paintRecipe)&&s.activeNib==='water'&&s.color===Pigment.css(s.paintRecipe.pigmentsQ4))
+ if(d.rosette!==undefined)need(obj.version>=8&&Patterns.valid(d.rosette))
+ if(d.starSky!==undefined)need(obj.version>=8&&Patterns.validSky(d.starSky))
  const wide=obj.version>=3
  if(obj.version===4||obj.version>=6&&d.tips!==undefined){
   need(Array.isArray(d.tips)&&d.tips.length>0&&d.tips.length<=128&&d.tips.every(BrushIO.valid))
@@ -4738,12 +5579,16 @@ function checkProject(obj){
   need(integer(l.active,0,1)&&integer(l.opacity,5,100))
   for(const a of [l.show,l.locked])need(Array.isArray(a)&&a.length===2&&a.every(b=>typeof b==='boolean'))
  }
+ if(s.shape!==undefined){
+  need(s.shape&&s.tool===5&&!s.toys?.kind&&['line','oval','box','triangle'].includes(s.shape.kind))
+  need(typeof s.shape.regular==='boolean'&&typeof s.shape.solid==='boolean')
+ }
  const toys=s.toys
  if(toys!==undefined){
   need(typeof toys.lastStamp==='string'&&Object.hasOwn(motifs,toys.lastStamp))
   need(integer(toys.stampSize,1,maxFor('stamp'))&&typeof toys.stampTint==='boolean'&&typeof toys.stampTrail==='boolean')
   need(typeof toys.kind==='string'&&(!toys.kind||s.tool===5&&(Object.hasOwn(specials,toys.kind)||toys.kind.startsWith('stamp:')&&Object.hasOwn(motifs,toys.kind.slice(6)))))
-  if(toys.kind==='starshower'||toys.kind==='mandala')need(obj.version===8&&(toys.kind==='starshower'?d.starSky:d.rosette))
+  if(toys.kind==='starshower'||toys.kind==='mandala')need(obj.version>=8&&(toys.kind==='starshower'?d.starSky:d.rosette))
   for(const key of Object.keys(specials)){
    if((key==='mandala'||key==='starshower')&&toys.sizes[key]===undefined&&toys.kind!==key)continue
    need(integer(toys.sizes[key],1,maxFor('wonder-'+key)))
@@ -4799,14 +5644,27 @@ function checkProject(obj){
     need(number(p.a,-7,7)&&number(p.power)&&number(p.vis)&&number(p.splash)&&number(p.r,0,wide?radiusCap[p.tool]:366)&&integer(p.seed,0,4294967295))
     need(p.color===null||Array.isArray(p.color)&&p.color.length===3&&p.color.every(v=>number(v,0,255)))
     need(p.tool!==6||p.color)
+    if(p.recipe!==undefined)need(obj.version===10&&p.tool===5&&p.nib==='water'&&p.color&&Pigment.valid(p.recipe)&&!p.shape&&!p.stamp&&!p.prism&&!p.ribbon)
+    if(p.region!==undefined){
+     need(obj.version>=9&&group.length===1&&p.tool===6&&p.region&&!p.edit&&!p.letter)
+     FillRecord.scan(p.region)
+    }
     need(p.from==null||xy(p.from));need(p.nib==null||nib(p.nib))
     need(p.zone==null||integer(p.zone,0,4194304))
     need(p.tool===6||p.r>0)
+    if(p.r0!==undefined)need(p.tool===5&&p.from&&number(p.r0,.5,wide?radiusCap[5]:366)&&!p.shape&&!p.stamp&&!p.ribbon&&!p.prism)
     if(p.prism!==undefined){
-     need(obj.version===8&&d.starSky&&p.tool===5&&p.color&&!p.nib&&!p.edit&&!p.letter&&!p.ribbon&&!p.shape&&!p.stamp&&p.tip===undefined)
+     need(obj.version>=8&&d.starSky&&p.tool===5&&p.color&&!p.nib&&!p.edit&&!p.letter&&!p.ribbon&&!p.shape&&!p.stamp&&p.tip===undefined)
      const u=p.prism
      need(Array.isArray(u)&&u.length===3&&number(u[0],0,360)&&number(u[1],0,18000)&&integer(u[2],0,4))
     }
+    if(p.sweep!==undefined)need(p.sweep===true&&p.tool===5&&p.from&&typeof p.begin==='boolean'&&
+     (p.spectrum!==undefined||['marker','pencil','water'].includes(p.nib))&&
+     !p.shape&&!p.stamp&&!p.ribbon&&!p.prism&&!p.edit&&!p.letter&&p.tip===undefined&&number(p.power0))
+    if(p.power0!==undefined)need(p.sweep===true)
+    if(p.spectrum!==undefined)need(p.sweep&&!p.nib&&!p.recipe&&p.color&&number(p.spectrum,0,660))
+    if(p.pose!==undefined)need(p.sweep&&p.recipe?.brush?.split&&Array.isArray(p.pose)&&p.pose.length===6&&
+     p.pose.every((value,i)=>i%3===2?number(value,-7,7):number(value,-1,1)))
     if(p.begin!==undefined)need(typeof p.begin==='boolean')
     if(p.tip!==undefined||p.shape||p.stamp||p.ribbon)need(p.tool===5)
     need(p.ribbon===undefined||p.ribbon===true&&p.tool===5&&!p.nib)
@@ -4851,12 +5709,30 @@ function checkProject(obj){
 }
 function saveWork(){
  if(!doc)return
- modal('작품 저장','<div class="now"><img id="cover" alt=""><div><label for="workName">그림 이름</label><div class="rename"><input id="workName" maxlength="64"></div></div></div><button id="saveFile" class="primary">'+icon('save')+'작품 파일 만들기 · .impasto</button><p id="fileStatus" role="status"></p><p>사진, 숨긴 층, 서명, 작가 이름, 사용한 붓이 함께 담겨요. 글씨를 다시 고치려면 작품 파일을 저장하세요.</p><button id="saveImage">'+icon('share')+'이미지 저장 · PNG / 투명 PNG / JPG</button><details><summary>보호자용 · 그린 기록과 이어 그리기</summary><div id="workMeter"></div><button id="extendWork">새 종이에 이어 그리기</button></details><button id="manageFiles" class="vaultLink">저장 공간 · 전체 백업</button>')
+ modal('작품 저장','<div class="now"><img id="cover" alt=""><div><label for="workName">그림 이름</label><div class="rename"><input id="workName" maxlength="64"></div></div></div><div class="saveHere"><button id="keepVersion">'+icon('album')+'내 그림에 사본 보관</button><small id="draftMessage"></small></div><button id="saveFile" class="primary">'+icon('save')+'작품 파일 만들기 · .impasto</button><p id="fileStatus" role="status"></p><p>사진, 숨긴 층, 서명, 작가 이름, 사용한 붓이 함께 담겨요. 글씨를 다시 고치려면 작품 파일을 저장하세요.</p><button id="saveImage">'+icon('share')+'이미지 저장 · PNG / 투명 PNG / JPG</button><details><summary>보호자용 · 그린 기록과 이어 그리기</summary><div id="workMeter"></div><button id="extendWork">새 종이에 이어 그리기</button></details><button id="manageFiles" class="vaultLink">저장 공간 · 전체 백업</button>')
  const status=$('fileStatus'),name=$('workName')
  $('cover').src=thumbnail().src;name.value=doc.title
  const n=actionCount()
  $('workMeter').textContent='그린 기록 '+n.toLocaleString()+' / 600,000점 · 다시 실행 포함'
  status.textContent=unsaved?'자동 저장을 확인할 수 없어요. 꼭 파일을 저장해 주세요.':n>=480000?'그린 기록이 많아요. 작품 파일을 남기고 새 종이에 이어 그려 보세요.':''
+ const version=$('keepVersion')
+ version.disabled=!db||Journal.info().locked
+ const draft=$('draftMessage')
+ draft.textContent=DeskUI.saveLabel(true)
+ on('keepVersion',async()=>{
+  if(version.disabled||dialog.classList.contains('working'))return
+  version.disabled=true
+  const done=busyDialog()
+  try{
+   const title=(name.value.trim().replace(/\.impasto$/i,'').slice(0,57)||'나의 그림')+' · 보관본'
+   draft.textContent='사본을 보관하고 있어요…'
+   await Journal.snapshot(title)
+   dialog.close();note('내 그림에 사본을 남겼어요. 지금 그림은 계속 그릴 수 있어요.',3200)
+  }catch(e){
+   version.disabled=!db||Journal.info().locked
+   draft.textContent=storageMessage(e,'보관하지 못했어요. 작품 파일로 저장해 주세요.')
+  }finally{done()}
+ })
  on('saveImage',()=>$('share').click())
  on('manageFiles',openVault);on('extendWork',nextPage)
  on('saveFile',async()=>{
@@ -4891,7 +5767,7 @@ $('workFile').onchange=async e=>{
  if(!f||switching)return
  const done=busyDialog()
  try{
-  if(await StudioFiles.tag(f).catch(()=>'')===StudioFiles.box){done();return await showRestore(f)}
+  if([StudioFiles.box,'IMPBOX2\n'].includes(await StudioFiles.tag(f).catch(()=>''))){done();return await showRestore(f)}
   const {doc:data,actions,desk}=await StudioFiles.decode(f)
   delete data.initial;data.uid=newID()
   done()
@@ -4954,7 +5830,7 @@ const Tips=(()=>{
   walk(down,from,q,t,width,(pos,a)=>{
    const p=point(pos,a,power)
    p.tip=tip
-   if(down.pencil)p.r*=.48+.52*power
+   p.r*=PenInput.size(down.input,'custom')
    if(zone)p.zone=zone
    paint.impact(p);down.list.push(p)
   })
@@ -5121,19 +5997,20 @@ function openRack(my=false){
   player.light();$('trialHelp').hidden=false
  }
  function practice(state,last,q,power){
-  Tips.walk(state,last,q,t,76,(pt,a)=>player.impact({...pt,tool:5,tip:0,a,power,r:38*(.65+.35*power),color:hex(color||'#326da5')}))
+  Tips.walk(state,last,q,t,76,(pt,a)=>player.impact({...pt,tool:5,tip:0,a,power,r:38*PenInput.size(state.input,'custom'),color:hex(color||'#326da5')}))
  }
  function trialMove(e){
   const b=pad.getBoundingClientRect()
   const q={x:(e.clientX-b.left)*pad.width/b.width,y:(e.clientY-b.top)*pad.height/b.height}
-  practice(trialStroke,trialStroke.last,q,e.pointerType==='pen'?e.pressure||.18:.82)
+  PenInput.update(trialStroke.input,e)
+  practice(trialStroke,trialStroke.last,q,trialStroke.input.value??.82)
   trialStroke.last=q;player.light()
  }
  pad.onpointerdown=e=>{
-  if(!t||busy||trialStroke||e.button!==0)return
+  if(!t||busy||trialStroke||e.button!==0||PenInput.ignore(e))return
   e.preventDefault();pad.setPointerCapture(e.pointerId)
   if(!$('trialHelp').hidden)sampleStroke(true)
-  $('trialHelp').hidden=true;trialStroke={id:e.pointerId};trialMove(e)
+  $('trialHelp').hidden=true;trialStroke={id:e.pointerId,input:PenInput.begin(e)};trialMove(e)
  }
  pad.onpointermove=e=>{if(trialStroke?.id===e.pointerId)trialMove(e)}
  pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=e=>{if(trialStroke?.id===e.pointerId)trialStroke=null}
@@ -5405,7 +6282,7 @@ const SavedColors=(()=>{
   box.replaceChildren()
   for(const c of items){
    const b=document.createElement('button')
-   b.style.background=c;b.setAttribute('aria-label','내 색 '+c)
+   b.style.background=c;b.title=Pigment.label(c);b.setAttribute('aria-label','내 색 '+b.title+' '+c)
    b.onclick=()=>{setColor(c);refresh();drawer(false)}
    box.append(b)
   }
@@ -5513,6 +6390,8 @@ function portableRecord({doc,actions,desk}){
  if(hasWords(actions,state.future))version=6
  if(layered(data,actions,state.future))version=7
  if(data.rosette||data.starSky)version=8
+ if(hasRegion(actions,state.future))version=9
+ if(typeof hasPaint==="function"&&hasPaint(actions,state))version=10
  return {format:'Impasto',version,doc:data,actions,desk:state}
 }
 const Vault=(()=>{
@@ -5529,7 +6408,7 @@ const Vault=(()=>{
   let entries=[],total=0
   async function volume(){
    const no=files.length+1
-   const blob=await StudioFiles.bundle(entries,tips,colors,no)
+   const blob=await StudioFiles.bundle(entries,tips,colors,no,typeof PaintBridge==="undefined"?[]:await PaintBridge.read())
    files.push({name:'Impasto-'+stamp+'-'+String(no).padStart(2,'0')+'.impastobox',blob})
    entries=[];total=0
   }
@@ -5556,7 +6435,7 @@ const Vault=(()=>{
   const tips=brushRack.items.slice(),colors=SavedColors.get()
   for(const t of data.tips)if(!tips.some(x=>Tips.same(x,t)))tips.push(t)
   for(const c of data.colors)if(!colors.includes(c))colors.push(c)
-  return {tips,colors}
+  return {tips,colors,paints:data.paints||[]}
  }
  async function restore(entries,prefs){
   await Journal.flush()
@@ -5571,6 +6450,7 @@ const Vault=(()=>{
    if(prefs){
     s.put(prefs.tips,'brush-shelf-v1')
     s.put(prefs.colors,'palette-v1')
+    if(prefs.paints?.length)s.put(prefs.paints,'paint-shelf-v1')
    }
   })
   if(prefs){
@@ -5587,8 +6467,13 @@ async function showRestore(file){
   const data=await StudioFiles.inspect(file,(i,n)=>$('vaultProgress').textContent='그림 '+i+' / '+n+' 확인 중')
   await preferencesReady()
   const {entries}=data,prefs=Vault.merge(data)
-  const full=prefs.tips.length>48||prefs.colors.length>12
-  modal('옮겨 올 그림 고르기','<div class="restoreList"><div class="row"><strong id="selection"></strong><button id="selectAll">모두 해제</button></div><div id="fileRows"></div><label class="addPrefs"><input type="checkbox" id="addPrefs">내 붓과 내 색도 함께 담기</label><p role="status" id="recoverStatus"></p></div><button id="recover" class="primary">사본으로 가져오기</button><button id="cancelRestore">취소</button>')
+  if(prefs.paints.length){
+   const list=await PaintBridge.read()
+   for(const r of prefs.paints)if(!list.some(p=>JSON.stringify(p)===JSON.stringify(r)))list.push(r)
+   prefs.paints=list
+  }
+  const full=prefs.paints.length>120||prefs.tips.length>48||prefs.colors.length>12
+  modal('옮겨 올 그림 고르기','<div class="restoreList"><div class="row"><strong id="selection"></strong><button id="selectAll">모두 해제</button></div><div id="fileRows"></div><label class="addPrefs"><input type="checkbox" id="addPrefs">내 붓과 내 색, 물감도 함께 담기</label><p role="status" id="recoverStatus"></p></div><button id="recover" class="primary">사본으로 가져오기</button><button id="cancelRestore">취소</button>')
   const check=$('addPrefs'),status=$('recoverStatus'),submit=$('recover')
   check.checked=!full;check.disabled=full
   const rows=entries.map(entry=>{
@@ -5807,7 +6692,7 @@ async function checkLocalFile(file,progress=()=>{}){
 }
 function deviceChecks(){
  modal('기기와 파일 점검',`<section class="checkCard">
- <strong>이 기기의 작업실 · v14.4</strong>
+ <strong>이 기기의 작업실 · v16.5</strong>
  <div class="checkLine"><span>저장소 읽기·쓰기</span><output id="probeStore"></output></div>
  <div class="checkLine"><span>자동 저장</span><output id="probeJournal"></output></div>
  <div class="checkLine"><span>오프라인 파일</span><output id="probeCache"></output></div>
@@ -5883,6 +6768,7 @@ const Toolbox=(()=>{
   mirror:'M12 3v18M9 7L3 4v16l6-3zM15 7l6-3v16l-6-3z'
  }
  function pic(name){
+  if(name==='colorGame')return '<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="#ffca52"/><circle cx="19" cy="9" r="7" fill="#ff7398"/><circle cx="14" cy="18" r="8" fill="#66cbfa"/><path d="M12 16a2 2 0 1 1 3 1.7q-1 .5-1 1.5M14 22v.1" stroke="#142541" stroke-linecap="round" fill="none" stroke-width="2"/></svg>'
   if(name==='mandala')return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45">'+Array.from({length:8},(_,i)=>'<ellipse cx="12" cy="6.8" rx="2.6" ry="5" transform="rotate('+i*45+' 12 12)"/>').join('')+'</svg>'
   if(name==='picnic')return '<img alt="" src="'+assetURL('assets/starlight.webp')+'">'
   return paths[name]?'<svg viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" fill="none"><path d="'+paths[name]+'"/></svg>':icon(name)
@@ -5894,12 +6780,13 @@ const Toolbox=(()=>{
    ['그리기',[
     ['toolSettings','도구 설정','sliders',()=>{dialog.close();drawer(true,'settings')}],
     ['myBrushes','내 붓','brush',()=>openBrushes(true)],
-    ['mixNow','색 섞기','blend',mixer],
+    ['mixNow','색 섞기','blend',()=>PaintBridge.open('mix')],
     ['stampNow','도장','stamp',stampMenu],
     ['wonderNow','신기한 펜','spark',wonderMenu],
     ['drawShapes','도형','shapes',shapeMenu]
    ]],
    ['그림 놀이',[
+    ['quizNow','색깔 퀴즈','colorGame',()=>PaintBridge.open('home')],
     ['roseNow','만다라','mandala',()=>Patterns.menu(magic==='mandala')],
     ['skyNow','스타샤워','starfall',()=>Patterns.stars()],
     ['mirrorNow','거울 펜','mirror',()=>activate('mirror')],
@@ -5965,9 +6852,12 @@ const Toolbox=(()=>{
  }
  function show(){
   const groups=entries()
-  modal('도구함','<div class="toolHub">'+master()+'<button id="soundsNow">'+pic('waveform')+'도구별 소리</button></div>'+
+  modal('도구함','<div class="toolHub">'+master()+'<button id="soundsNow">'+pic('waveform')+'도구별 소리</button></div>'+DeskUI.options()+
    groups.map(([title,items],i)=>'<section class="hubBand tone'+i+'"><h3>'+title+'</h3><div class="hubTiles" style="--cols:'+items.length+'">'+items.map(([id,label,key])=>'<button id="'+id+'">'+pic(key)+'<span>'+label+'</span></button>').join('')+'</div></section>').join('')+'</div>')
-  wireMaster()
+  wireMaster();DeskUI.wire()
+  const selected=magic==='mandala'?'roseNow':magic==='starshower'?'skyNow':magic==='mirror'?'mirrorNow':
+   magic.startsWith('stamp:')?'stampNow':isShape()?'drawShapes':magic?'wonderNow':activeNib==='custom'&&tool===5?'myBrushes':''
+  if(selected)$(selected).setAttribute('aria-pressed','true')
   for(const [,items] of groups)for(const [id,,,action] of items)on(id,()=>{
    const previous=$('heading').textContent
    const result=action()
@@ -5980,7 +6870,7 @@ const Toolbox=(()=>{
   const active=currentVoice()
   const voices=Object.entries(StudioAudio.materials)
   const cell=([id,[name,desc]])=>'<div class="mixRow'+(active===id?' liveSound':'')+'"><button id="listen-'+id+'" aria-label="'+name+' 소리 듣기">'+pic('speaker')+'</button><label for="gain-'+id+'">'+name+'<small>'+desc+'</small></label><output id="db-'+id+'" for="gain-'+id+'"></output><input type="range" min="0" max="100" id="gain-'+id+'" aria-label="'+name+' 음량"></div>'
-  modal('도구별 소리','<div class="soundDesk">'+master()+'<button id="resetSounds">기본 음량</button></div><p>스피커로 찍는 소리와 긋는 소리를 들어 보세요. 0으로 내리면 그 도구만 조용해져요.</p><div class="soundGroups">'+
+  modal('도구별 소리','<div class="soundDesk">'+master()+'<button id="resetSounds">기본 음량</button></div><button id="continuousSound" role="switch"></button><p>스피커로 찍는 소리와 긋는 소리를 들어 보세요. 0으로 내리면 그 도구만 조용해져요.</p><div class="soundGroups">'+
    [['그리기',0,10],['물감 놀이',10,14],['신기한 펜',14,25]].map(([title,a,b])=>'<section><h3>'+title+'</h3><div class="mixGrid">'+voices.slice(a,b).map(cell).join('')+'</div></section>').join('')+'</div></div>')
   $('backHub').hidden=false
   const refresh=id=>{
@@ -5996,9 +6886,1662 @@ const Toolbox=(()=>{
     if(!fx.play(id,{audition:true}))note('이 기기에서 소리를 재생할 수 없어요')
    })
   }
-  function refreshAll(){for(const [id] of voices)refresh(id)}
+  function refreshAll(){
+   $('continuousSound').setAttribute('aria-checked',fx.continuous)
+   $('continuousSound').textContent='긋는 동안 이어지는 소리 · '+(fx.continuous?'켬':'끔')
+   for(const [id] of voices)refresh(id)
+  }
+  on('continuousSound',()=>{fx.setContinuous(!fx.continuous);refreshAll()})
   wireMaster(refreshAll)
+  refreshAll()
   on('resetSounds',()=>{fx.reset();refreshMaster();refreshAll();note('기본 음량으로 돌아왔어요')})
  }
  return {show,entries,sounds}
+})()
+
+;
+'use strict'
+// Device preferences live outside artworks. Pen-only deliberately resets on
+// launch so children sharing a tablet are never locked out of drawing.
+const DeskUI=(()=>{
+ const key='impasto-rail-v1'
+ let left=false,resume=null,watch=null,timer=0
+ try{left=window.localStorage?.getItem(key)==='left'}catch{}
+ function positionRail(){
+  document.body.classList.toggle('leftRail',left)
+  $('quick').setAttribute('aria-label','도구 크기 · 위로 크게, 아래로 작게, '+(left?'오른쪽':'왼쪽')+'으로 당겨 미세 조절')
+ }
+ positionRail()
+ function toggleMode(next){
+  cancel()
+  PenInput.setMode(PenInput.mode===next?'auto':next)
+  note({auto:'자동 · 손가락과 펜으로 그려요',hand:'손 모드 · 한 손가락으로 이동, 두 손가락으로 확대',pen:'펜 전용 · 손가락은 메뉴만 조작해요'}[PenInput.mode],2200)
+ }
+ on('unlockTouch',()=>toggleMode('pen'))
+ on('handQuick',()=>toggleMode('hand'))
+ function help(){
+  const topics=[
+   ['penTip','그리기와 지우개','붓 종류를 눌러 연필, 사인펜, 형광펜, 마커, 물감붓을 골라요. 지운 뒤 크기 막대 위에 표시된 도구를 누르면 다시 그릴 수 있어요. 페인트통의 설정에서 보이는 층 전체 또는 현재 층의 경계를 골라요. 작은 틈은 최대 3px까지 보정해요. 색은 선택한 층에만 들어가요.'],
+   ['tune','손가락과 펜, 크기 조절','도구함에서 자동, 손 모드, 펜 전용을 골라요. 자동에서는 손가락은 일정한 굵기로, 필압이 감지되는 펜은 힘에 따라 그려요. 손 모드에서는 펜도 같은 굵기예요. 펜 필압에서 굵기 반응을 고르고 시험해 보세요. 도구 막대 위치도 도구함에서 바꿔요. 위로 밀면 굵어지고, 아래로 밀면 가늘어져요. 막대를 누른 채 캔버스 쪽으로 조금 당기면 미세 조절이 돼요. 아래 px를 눌러 최대 크기를 바꿔요. 손 모드에서는 손가락으로 화면을 옮기거나 확대해요. 펜 전용은 캔버스의 터치를 막아요. 막대의 손이나 펜을 다시 누르면 자동으로 돌아가요.'],
+   ['dropper','색과 나만의 붓','동그라미를 누르면 팔레트가 열려요. 색 추출을 누르고 그림을 짚어 보세요. 도구함의 내 붓에서 직접 만든 그림이나 지원되는 붓끝을 가져와요. 시험한 붓은 닫기 전에 저장해 주세요.'],
+   ['blend','튜브로 만든 물감','물감판 🎨을 누르면 마지막에 섞던 물감과 저장한 물감이 열려요. 두 점을 찍으면 두 색을 묻혀 바로 그려요. 손이나 나이프로 밀어 보세요. 수채화는 물을, 유화는 오일이나 젤을 더해요. 시험지에 직접 그은 뒤 물감째 쓰기를 누르세요. 색만 쓰기는 현재 도구의 기본색만 바꿔요. 색상 메뉴의 내 물감에서 작품에 쓴 배합도 다시 꺼낼 수 있어요.'],
+   ['spark','색깔 퀴즈','내 색과 목표색이 95% 이상 비슷해지면 성공이에요. 99%에 도전한 뒤 최고 점수를 누르면 그 배합으로 돌아가요. 이 색으로 그리기에서 물이나 유화 매질을 조절해 보세요. 별도 퀴즈에서 받은 .impastopaint 파일은 색 섞기 → 불러오기로 열어요.'],
+   ['mallet','사진으로 물감 놀이','새 작품에서 사진을 골라 바탕을 정해요. 망치를 오래 누를수록 물감이 멀리 퍼져요. 나이프, 평붓, 스펀지도 써 보세요. 위쪽 격자로 사진의 색을 가져올 칸을 확인해요. 토끼와 개구리의 완성작은 예시 이미지예요.'],
+   ['spark','만다라와 스타샤워','도구함에서 만다라를 누르고 그리기 시작을 눌러요. 갈래 수가 표시된 톱니를 누르면 다시 설정해요. 스타샤워는 검은 새 종이에서 시작해요. 새 작품을 누르면 같은 놀이를 계속할 수 있어요. 버리기를 고르면 보관하지 않은 내용이 사라져요.'],
+   ['layers','레이어와 글씨','최대 여섯 층을 쓸 수 있어요. 눈은 보이기, 자물쇠는 잠그기예요. 선택·이동이나 지우개는 선택한 층에만 적용돼요. 실행 취소는 모든 층에서 그린 순서를 따라가요. 글씨를 끌어 옮기고 레이어에서 다시 고쳐요. 꾸미기 층에 합친 직후에는 실행 취소로 되돌릴 수 있어요.'],
+   ['speaker','도장, 도안, 소리','도장에서는 모양을 고르고 톡 눌러요. 줄줄이를 켜고 밀면 여러 개가 찍혀요. 색칠 도안에서는 처음 닿은 칸 안에서만 그려져요. 위쪽 스피커는 전체 소리를 끄고 켜요. 도구함의 도구별 소리에서 한 도구만 조용하게 만들 수 있어요.'],
+   ['save','보관과 파일 저장','자동 저장은 이 브라우저에서 마지막으로 그리던 그림을 이어 줘요. 저장에서 내 그림에 사본 보관을 선택하면 지금 상태를 따로 남겨요. 사이트 데이터를 지우면 둘 다 사라질 수 있어요. 소중한 그림은 .impasto 파일로 저장해 주세요. 다른 기기로 옮기거나 홈 화면에 설치하기 전에는 저장·백업에서 전체 백업을 받아 두세요.'],
+   ['share','공유와 개인 정보','공유에서 서명, PNG, 투명 PNG, JPG를 골라요. 작가 기록은 공유할 때마다 꺼져 있어요. 켜면 받는 사람이 필명과 작품 ID, 내보낸 시각을 읽을 수 있어요. 편집용 작품 파일에는 원본 사진, 숨긴 층과 붓도 들어가요. 어른과 함께 확인한 다음 공유해요.']
+  ]
+  modal('작업실 사용법 · v16.5','<div class="shortGuide">'+topics.map(([glyph,label,body])=>'<details name="helpTopic"><summary>'+icon(glyph)+label+'</summary><p>'+body+'</p></details>').join('')+'</div><button class="primary" id="ok">그림으로 돌아가기</button>')
+ }
+ function options(){
+  return '<div class="deviceOpts"><div class="sideOpts" role="group" aria-label="도구 막대 위치"><span>도구 막대</span><button id="railLeft">왼쪽</button><button id="railRight">오른쪽</button></div>'+
+   '<div class="sideOpts inputChoices" role="group" aria-label="그리기 입력 모드"><button id="autoInput">자동</button><button id="handInput">손 모드</button><button id="stylusOnly">펜 전용</button></div>'+
+   '<button id="pressurePanel" aria-label="펜 필압 설정과 시험">'+icon('penTip')+'펜 필압<span id="responseName"></span></button>'+
+   '<small id="inputHelp"></small></div>'
+ }
+ function wire(){
+  const sync=()=>{
+   $('railLeft').setAttribute('aria-pressed',left)
+   $('railRight').setAttribute('aria-pressed',!left)
+   PenInput.display()
+  }
+  function side(v){
+   left=v;positionRail();sync()
+   try{window.localStorage?.setItem(key,left?'left':'right')}catch{}
+  }
+  on('railLeft',()=>side(true));on('railRight',()=>side(false))
+  PenInput.wire(sync)
+  sync()
+ }
+ // Retain the previous tool only within the current document. Re-entering
+ // magic modes here must not open their new-paper workflow.
+ function beforeTool(next){
+  if(next!==4){resume=null;$('resumeTool').hidden=true;return}
+  if(tool===4||!paint||switching)return
+  resume={tool,magic,uid:doc.uid,material:loadedPaint,ink:color}
+  const name=magic?modeLabel(magic):tool===5?penName():names[tool]
+  const btn=$('resumeTool')
+  btn.hidden=false;btn.title=name+' 다시 쓰기';btn.setAttribute('aria-label',btn.title)
+  $('resumeGlyph').innerHTML=tool===5&&!magic?nibArt(activeNib):magic.startsWith('stamp:')?stickerSVG(lastStamp):
+   magic?icon(isShape()?'shapes':'spark'):'<svg viewBox="0 0 64 64">'+forms[tool]+'</svg>'
+  $('resumeName').textContent=name
+ }
+ on('resumeTool',()=>{
+  if(!resume||down||sizeDrag||switching||doc.uid!==resume.uid)return
+  const prev=resume
+  if(prev.magic)activate(prev.magic,true)
+  else{
+   if(prev.material&&prev.ink===color)loadedPaint=prev.material
+   selectTool(prev.tool)
+  }
+  original(false);drawer(false);save()
+ })
+ function reset(){
+  resume=null;$('resumeTool').hidden=true
+  clearTimeout(timer);watch=null
+ }
+ function saveLabel(long=false){
+  const info=Journal.info()
+  if(!db||unsaved||info.locked)return long?'자동 저장을 확인할 수 없어요. 작품 파일을 저장해 주세요.':'저장 확인'
+  if(info.pending)return long?'이 기기에 자동 저장 중이에요.':'저장 중'
+  if(!info.lastTime)return long?'지금 상태를 따로 남기고 계속 그릴 수 있어요.':''
+  if(!long)return '자동 저장됨'
+  const when=new Date(info.lastTime).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})
+  return '이 기기에 자동 저장 · '+when+'\n사본은 따로 남고, 지금 그림은 계속 그릴 수 있어요.'
+ }
+ function status(){
+  const value=saveLabel(),el=$('draftState'),control=$('saveWork')
+  el.hidden=!value;el.textContent=value
+  const alert=unsaved||!db||Journal.info().locked
+  const state=alert?'failed':!value?'empty':Journal.info().pending?'waiting':'done'
+  control.setAttribute('data-draft',state)
+  if(!alert)control.setAttribute('aria-label',value?'작품 저장 · '+value:'작품 저장')
+  const message=$('draftMessage')
+  if(message&&dialog.open&&!dialog.classList.contains('working'))message.textContent=saveLabel(true)
+ }
+ function track(job){
+  if(!job){status();return}
+  if(job===watch)return
+  watch=job;clearTimeout(timer)
+  // Don't flicker while rapid short strokes commit.
+  timer=setTimeout(status,260)
+  const complete=()=>{if(watch===job){clearTimeout(timer);watch=null;status()}}
+  job.then(complete,complete)
+ }
+ // A second touch landing on a control during a pen stroke must not open
+ // a panel, select a new pen or roll the stroke back.
+ function shield(e){
+  if(e.pointerType==='touch'&&down?.pencil&&!stage.contains?.(e.target)){
+   e.preventDefault();e.stopImmediatePropagation()
+  }
+ }
+ document.addEventListener('pointerdown',shield,true)
+ document.addEventListener('click',shield,true)
+ return {help,options,wire,beforeTool,reset,status,track,saveLabel,disposePanel:null,
+  get penOnly(){return PenInput.mode==='pen'},get left(){return left}}
+})()
+
+;
+'use strict'
+const SmartBucket=(()=>{
+ const box=$('fillDialog'),message=$('fillMessage'),apply=$('fillApply')
+ const key='impasto-fill-v1'
+ let job=null,settings={sample:'visible',gap:2,level:1,preview:true}
+ try{
+  const saved=JSON.parse(window.localStorage.getItem(key))
+  if(saved&&['visible','current'].includes(saved.sample)&&[0,1,2,3].includes(saved.gap)&&
+    [0,1,2].includes(saved.level)&&typeof saved.preview==='boolean')settings=saved
+ }catch{}
+ const keys={sample:['visible','current'],level:[0,1,2],gap:[0,1,2,3]}
+ function display(){
+  for(const field in keys)keys[field].forEach((v,i)=>{
+   $('fill-'+field+i).setAttribute('aria-pressed',settings[field]===v)
+  })
+  $('fillPreview').setAttribute('aria-checked',settings.preview)
+  $('fillPreview').textContent=settings.preview?'켬':'끔'
+ }
+ function set(field,value){
+  settings[field]=value;display()
+  try{window.localStorage.setItem(key,JSON.stringify(settings))}catch{}
+ }
+ for(const field in keys)keys[field].forEach((v,i)=>on('fill-'+field+i,()=>set(field,v)))
+ on('fillPreview',()=>set('preview',!settings.preview))
+ display()
+ function stop(){
+  if(!job)return
+  job.worker?.terminate();clearTimeout(job.timeout)
+  if(job.overlay){job.overlay.remove();job.overlay.width=job.overlay.height=1}
+  job=null
+  if(box.open)box.close()
+  apply.disabled=true
+ }
+ on('fillCancel',stop)
+ box.oncancel=e=>{e.preventDefault();stop()}
+ window.addEventListener('pagehide',stop)
+ function fail(){
+  stop();note('범위를 확인하지 못했어요. 설정을 바꿔 다시 시도해 주세요.',3400)
+ }
+ function snapshot(view,p){
+  const {w,h,zones,layers}=view,seed=Math.floor(p.y)*w+Math.floor(p.x)
+  const visible=settings.sample==='visible'
+  const current=p.layer?view.extra?.[p.layer]:view
+  const rgba=visible?view.ctx.getImageData(0,0,w,h).data:current?.rgb.slice()||new Uint8ClampedArray(w*h*4)
+  const mask=new Uint8Array(w*h)
+  if(visible){
+   if(layers.show[0])mask.set(view.ink)
+   for(const i of layers.order||[1]){
+    const sheet=view.extra?.[i]
+    if(!layers.show[i]||!sheet)continue
+    const opaque=(i===1?layers.opacity:layers.strength[i])===100
+    for(let k=0;k<mask.length;k++){
+     if(sheet.ink[k])mask[k]=1
+     else if(opaque&&sheet.rgb[4*k+3]===255)mask[k]=0
+    }
+   }
+   if(view.words?.size&&view.letterCache){
+    const text=view.letterCache.getContext('2d').getImageData(0,0,w,h).data
+    for(let k=0;k<mask.length;k++)if(text[k*4+3]>32)mask[k]=1
+   }
+  }else if(current)mask.set(current.ink)
+  if(zones)for(let i=0;i<mask.length;i++){
+   if(!zones[i])mask[i]=1
+   else if(zones[i]!==zones[seed])mask[i]=2
+  }
+  return {w,h,seed,rgba,mask,gap:settings.gap,tolerance:[14,40,70][settings.level],alpha:!visible&&!!p.layer}
+ }
+ function preview(j,result){
+  const {w,h}=j.view,{mask,left,right,top,bottom}=result
+  const c=j.overlay=canvas(right-left,bottom-top)
+  c.id='fillOverlay';c.setAttribute('aria-hidden','true')
+  Object.assign(c.style,{left:left/w*100+'%',top:top/h*100+'%',width:c.width/w*100+'%',height:c.height/h*100+'%'})
+  const ctx=c.getContext('2d'),img=ctx.createImageData(c.width,c.height),out=img.data
+  const [r,g,b]=j.p.color
+  for(let y=top,k=0;y<bottom;y++)for(let x=left;x<right;x++,k+=4){
+   if(mask[y*w+x]!==4)continue
+   out[k]=r;out[k+1]=g;out[k+2]=b;out[k+3]=210
+  }
+  ctx.putImageData(img,0,0);$('frame').append(c)
+ }
+ function commit(){
+  const j=job
+  if(!j?.result)return
+  const {view,p,result}=j
+  if(view!==paint||view.layers.active!==p.layer||view.layers.locked[p.layer]||!view.layers.show[p.layer])return stop()
+  try{
+   p.region=result.region||FillRecord.encode(result,view.w,view.h)
+   RecentPaint.begin(view)
+   strike(p)
+   const seq=[p]
+   RecentPaint.commit(seq);historyList.push(seq);paintedSamples++;future=[]
+  }catch{
+   RecentPaint.clear();fail();replay();return
+  }
+  stop();controls();save();fx.play('bucket',soundParams(.5))
+ }
+ on('fillApply',commit)
+ function ready(j,result){
+  if(job!==j)return
+  clearTimeout(j.timeout);j.worker?.terminate()
+  if(!result){stop();note('선 위나 좁은 틈을 피해 안쪽을 눌러 주세요.',2300);return}
+  j.result=result
+  const portion=result.count/(j.view.w*j.view.h)
+  const large=portion>=.60
+  if(!large&&!settings.preview)return commit()
+  const pct=portion<.01?'1% 미만':Math.round(portion*100)+'%'
+  message.textContent=(large?'넓은 범위예요. 선이 열려 있나요?':'채울 범위')+' · '+pct
+  $('fillTarget').textContent=sheetTitle(j.p.layer)+' 층에만 적용'
+  box.classList.toggle('wideFill',large)
+  try{preview(j,result)}catch{return fail()}
+  apply.disabled=false;apply.hidden=false
+ }
+ function start(p){
+  if(job)return
+  const j=job={view:paint,p}
+  drawer(false)
+  message.textContent='채울 범위를 찾고 있어요…'
+  $('fillTarget').textContent=sheetTitle(p.layer)+' 층'
+  apply.hidden=apply.disabled=true
+  box.classList.remove('wideFill');box.showModal()
+  function fallback(){
+   if(j!==job||j.fallback)return
+   j.fallback=true;clearTimeout(j.timeout);j.worker?.terminate()
+   let it
+   function step(){
+    if(j!==job)return
+    try{
+     it??=findPaintRegion(snapshot(j.view,p))
+     const end=performance.now()+7
+     do{
+      const r=it.next()
+      if(r.done)return ready(j,r.value)
+     }while(performance.now()<end)
+     setTimeout(step,0)
+    }catch{fail()}
+   }
+   setTimeout(step,0)
+  }
+  setTimeout(()=>{
+   if(job!==j)return
+   if(!window.Worker)return fallback()
+   let url
+   try{
+    const src=[findPaintRegion.toString(),buildFillRecord.toString(),`
+     onmessage=e=>{
+      const it=findPaintRegion(e.data)
+      let r
+      do{r=it.next()}while(!r.done)
+      if(r.value)r.value.region=buildFillRecord().encode(r.value,e.data.w,e.data.h)
+      postMessage(r.value,r.value?[r.value.mask.buffer]:[])
+     }`].join('\n')
+    url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}))
+    const worker=j.worker=new Worker(url)
+    worker.onerror=e=>{e.preventDefault();fallback()}
+    worker.onmessage=e=>{if(!j.fallback)ready(j,e.data)}
+    const data=snapshot(j.view,p)
+    worker.postMessage(data,[data.rgba.buffer,data.mask.buffer])
+    j.timeout=setTimeout(fallback,9000)
+   }catch{fallback()}finally{if(url)URL.revokeObjectURL(url)}
+  },0)
+ }
+ return {start,stop,get active(){return !!job}}
+})()
+
+;
+'use strict'
+// Reflection lobes tabulated once, outside the per-pixel and per-board loops.
+const paintShine=Float32Array.from({length:4097},(_,i)=>.84*(i/4096)**180+.115*(i/4096)**24)
+const paintFill=Float32Array.from({length:4097},(_,i)=>.32*(i/4096)**100)
+// Motion and pigment mass live on a fixed lattice. Lighting is evaluated separately
+// at display resolution. Neither the view's dimensions nor the animation affect scoring.
+function pigmentBoard(view,config,quality=0){
+ const low=typeof navigator!=='undefined'&&(navigator.deviceMemory<=2||navigator.hardwareConcurrency<=2)
+ const W=low?224:352,H=W*9/16,N=W*H
+ const ctx=view.getContext('2d'),z=new Float32Array(N),sx=z.slice(),sy=z.slice(),vx=z.slice(),vy=z.slice()
+ const rgb=new Float32Array(N*3),mask=z.slice(),stepMap=z.slice()
+ let field=new Float32Array(N*8),next=field.slice(),frame=0,ticks=0,still=false,slow=0
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+ let image,anim=null,drag=null,observer=null,disposed=false,seq=0
+ const unit=W*W*.0068
+ const tubeColors=Pigment.names.map((_,i)=>Pigment.rgb(Pigment.one(i)))
+ const rect=()=>view.getBoundingClientRect?.()
+ function fit(moving){
+  const w=rect()?.width||(view.id==='pl-art'?710:460),dpr=typeof devicePixelRatio==='number'?devicePixelRatio:1
+  const target=quality===2?clamp(Math.ceil(w),480,800):quality===1?clamp(Math.ceil(w*Math.max(2,dpr)),1088,2304):clamp(Math.ceil(w*Math.max(1.5,dpr)),low?544:768,low?960:1920)
+  const width=16*Math.ceil((moving?Math.min(target,quality===2?432:slow>=2||low?512:quality===1?1024:800):target)/16)
+  if(!image||width!==view.width){
+   view.width=width;view.height=width*9/16
+   image=ctx.createImageData(view.width,view.height)
+  }
+ }
+ // Sample pigment mass in a small circular contact area. Read the field
+ // before gloss, relief and paper transparency. Normalized coordinates
+ // remain aligned when the drawing buffer or viewport changes size.
+ function sample(u,v){
+  if(!(u>=0&&u<=1&&v>=0&&v<=1))return null
+  const x=u*W-.5,y=v*H-.5,i=Math.floor(x),j=Math.floor(y)
+  if(i<0||j<0||i>=W-1||j>=H-1)return null
+  const k=i+j*W,a=x-i,b=y-j
+  const height=(1-b)*((1-a)*z[k]+a*z[k+1])+b*((1-a)*z[k+W]+a*z[k+W+1])
+  if(height<.043)return null
+  const q=Array(8).fill(0),rad=.009*W
+  for(let row=Math.max(0,Math.ceil(y-rad));row<=Math.min(H-1,y+rad);row++){
+   for(let col=Math.max(0,Math.ceil(x-rad));col<=Math.min(W-1,x+rad);col++){
+    const weight=1-((x-col)**2+(y-row)**2)/(rad*rad)
+    if(weight<=0)continue
+    const index=(row*W+col)*8
+    for(let c=0;c<8;c++)q[c]+=field[index+c]*weight*weight
+   }
+  }
+  return Pigment.sum(q)>0?Pigment.rgb(q):null
+ }
+ function surface(){
+  const q=Array(8).fill(0),cache=new Map()
+  let l=W,t=H,r=0,b=0
+  for(let k=0;k<N;k++){
+   const base=k*8
+   let h=0,one=-1,n=0
+   for(let c=0;c<8;c++)if(field[base+c]>0){h+=field[base+c];n++;one=c}
+   if(h<.00002){z[k]=0;continue}
+   const x=k%W,y=(k/W)|0
+   if(x<l)l=x;if(x>r)r=x;if(y<t)t=y;if(y>b)b=y
+   z[k]=h/(.78+.22*h)
+   let col
+   if(n===1)col=tubeColors[one]
+   else{
+    let key=0
+    for(let c=0;c<8;c++){
+     q[c]=Math.round(80*field[base+c]/h)
+     key=key*81+q[c]
+    }
+    col=cache.get(key)
+    if(!col){col=Pigment.rgb(q);cache.set(key,col)}
+   }
+   for(let c=0;c<3;c++)rgb[3*k+c]=col[c]
+  }
+  if(r<l)return
+  for(let y=Math.max(1,t-1);y<=Math.min(H-2,b+1);y++)for(let x=Math.max(1,l-1);x<=Math.min(W-2,r+1);x++){
+   const k=y*W+x
+   sx[k]=.7*(z[k+1]-z[k-1])+.15*(z[k+W+1]+z[k-W+1]-z[k+W-1]-z[k-W-1])
+   sy[k]=.7*(z[k+W]-z[k-W])+.15*(z[k+W+1]+z[k+W-1]-z[k-W+1]-z[k-W-1])
+  }
+  return [l,t,r,b]
+ }
+ function draw(moving=false){
+  if(disposed)return
+  fit(moving===true)
+  const box=surface(),out=image.data
+  out.fill(0)
+  if(!box){ctx.putImageData(image,0,0);return}
+  const params=Pigment.params(config()),gloss=params.gel?1.18:1-params.m*.29
+  const [l,t,r,b]=box,step=W/view.width,relief=(.022*W)*(params.gel?1.26:1-params.m*.4)
+  const top=Math.max(0,Math.floor((t-1)/step)),end=Math.min(view.height,Math.ceil((b+1)/step))
+  const left=Math.max(0,Math.floor((l-1)/step)),right=Math.min(view.width,Math.ceil((r+1)/step))
+  for(let y=top;y<end;y++){
+   const Y=(y+.5)*step-.5,j=Y|0,v=Y-j
+   for(let x=left;x<right;x++){
+    const X=(x+.5)*step-.5,i=X|0,u=X-i,k=j*W+i
+    const a=(1-u)*(1-v),d=u*(1-v),e=v*(1-u),f=u*v
+    const h=a*z[k]+d*z[k+1]+e*z[k+W]+f*z[k+W+1]
+    if(h<.043)continue
+    const nx=(a*sx[k]+d*sx[k+1]+e*sx[k+W]+f*sx[k+W+1])*relief
+    const ny=(a*sy[k]+d*sy[k+1]+e*sy[k+W]+f*sy[k+W+1])*relief
+    const inv=1/Math.sqrt(1+nx*nx+ny*ny)
+    const diffuse=(.46*nx+.59*ny+.69)*inv
+    const half=(nx*.248+ny*.326+.9126)*inv
+    const rim=(-nx*.48+ny*.12+.869)*inv
+    // Two broad studio lamps, a narrow glossy streak, a softer fill and a dark contact edge.
+    const spec=gloss*(paintShine[clamp(half)*4096|0]+paintFill[clamp(rim)*4096|0])
+    const tone=(.72+.39*diffuse+.055*inv)*(.86+.14*Math.min(1,h*3))
+    const idx=4*(y*view.width+x)
+    const A=a*z[k],B=d*z[k+1],C=e*z[k+W],D=f*z[k+W+1]
+    for(let c=0;c<3;c++){
+     const p=3*k+c
+     const channel=(A*rgb[p]+B*rgb[p+3]+C*rgb[p+3*W]+D*rgb[p+3*W+3])/h
+     const val=channel*tone
+     out[idx+c]=val+(255-val)*spec
+    }
+    out[idx+3]=255*clamp((h-.043)*19)*(params.water?1-.32*params.m:1)
+   }
+  }
+  ctx.putImageData(image,0,0)
+ }
+ function stop(){
+  if(frame)cancelAnimationFrame(frame)
+  frame=ticks=0;vx.fill(0);vy.fill(0)
+ }
+ function reconcile(){
+  const q=config().pigmentsQ4
+  for(let c=0;c<8;c++){
+   let mass=0
+   for(let n=c;n<field.length;n+=8)mass+=field[n]
+   const ratio=mass?q[c]*unit/mass:0
+   for(let n=c;n<field.length;n+=8)field[n]*=ratio
+  }
+ }
+ function tick(){
+  frame=0
+  const start=performance.now(),{water,m,gel}=Pigment.params(config()),flow=water?.29+m*.58:gel?.1:.2+m*.4
+  const blur=.006+flow*.09
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
+   const k=y*W+x,X=clamp(x-vx[k],1,W-2),Y=clamp(y-vy[k],1,H-2)
+   const i=Math.floor(X),j=Math.floor(Y),a=X-i,b=Y-j,s=(j*W+i)*8
+   vx[k]*=.46+flow*.52;vy[k]*=.46+flow*.52
+   for(let c=0;c<8;c++){
+    const t=s+c,l=k*8+c
+    const adv=(1-b)*((1-a)*field[t]+a*field[t+8])+b*((1-a)*field[t+8*W]+a*field[t+8*W+8])
+    next[l]=(1-blur)*adv+blur*.25*(field[l-8]+field[l+8]+field[l-W*8]+field[l+W*8])
+   }
+  }
+  const temp=field;field=next;next=temp
+  reconcile()
+  const more=--ticks>0&&!reduced&&!still&&slow<4
+  draw(more)
+  slow=performance.now()-start>32?slow+1:Math.max(0,slow-1)
+  if(more)frame=requestAnimationFrame(tick)
+  else stop()
+ }
+ function push(x,y,dx,dy,knife){
+  if(anim)finish()
+  const radius=W*(knife?.148:.103)
+  for(let j=Math.max(1,Math.floor(y-radius));j<Math.min(H-1,y+radius);j++)
+   for(let i=Math.max(1,Math.floor(x-radius));i<Math.min(W-1,x+radius);i++){
+    const k=j*W+i,X=i-x,Y=j-y,f=clamp(1-(X*X+Y*Y)/(radius*radius)),v=knife?0:.17
+    vx[k]=clamp(vx[k]+f*(dx-v*Y),-10,10);vy[k]=clamp(vy[k]+f*(dy+v*X),-10,10)
+   }
+  ticks=12
+  if(!frame)frame=requestAnimationFrame(tick)
+ }
+ // Sweep a rounded stream along a path. The groove profile is perpendicular to
+ // the centreline. Store the local extrusion time separately from pigment mass.
+ function ribbon(path,radius){
+  mask.fill(0);stepMap.fill(0)
+  const len=path.length-1
+  for(let j=0;j<len;j++){
+   const [x0,y0]=path[j],[x1,y1]=path[j+1]
+   const dx=x1-x0,dy=y1-y0,dist2=dx*dx+dy*dy||.00001
+   const R=radius*1.29
+   const xMin=Math.max(2,Math.floor(Math.min(x0,x1)-R)),xMax=Math.min(W-3,Math.ceil(Math.max(x0,x1)+R))
+   const yMin=Math.max(2,Math.floor(Math.min(y0,y1)-R)),yMax=Math.min(H-3,Math.ceil(Math.max(y0,y1)+R))
+   for(let y=yMin;y<=yMax;y++)for(let x=xMin;x<=xMax;x++){
+    const u=clamp(((x-x0)*dx+(y-y0)*dy)/dist2),t=(j+u)/len
+    const xx=x-x0-u*dx,yy=y-y0-u*dy
+    const taper=t>.62?Math.pow((1-t)/.38,.69):1
+    const w=radius*(.016+taper*(.97+.1*Math.sin(8*t+1)+.025*Math.cos(32*t)))
+    const d2=(xx*xx+yy*yy)/(w*w)
+    if(d2>=1)continue
+    const k=y*W+x
+    const h=(1-d2)**.62*(.78+.19*Math.sin(t*5+.5)+.09*Math.cos(t*15))*Math.min(1,.24+1.65*taper)
+    if(h>mask[k]){mask[k]=h;stepMap[k]=t}
+   }
+  }
+  let mass=0
+  for(let k=0;k<N;k++){
+   if(!mask[k])continue
+   const t=stepMap[k],j=Math.min(len-1,Math.floor(t*len)),u=t*len-j
+   const a=path[Math.max(0,j-1)],b=path[Math.min(len,j+2)]
+   const dx=b[0]-a[0],dy=b[1]-a[1]
+   const cross=((k%W-path[j][0])*dy-((k/W|0)-path[j][1])*dx)/(radius*Math.hypot(dx,dy)||1)
+   const w=cross+.044*Math.sin(11*t+cross*3)+.025*Math.sin(23*t)
+   const grooves=.043*Math.sin(w*16+1)+.013*Math.sin(w*37+2)+.006*Math.cos(w*59+3)
+   mask[k]*=1+grooves*clamp(1.6-1.5*t)
+   mass+=mask[k]
+  }
+  return mass||1
+ }
+ function pathFor(n,x,y,scale=1){
+  const slots=[[.414,.524],[.6,.655],[.535,.352],[.338,.786],[.756,.475],[.262,.38],[.72,.802],[.57,.53]]
+  const [a,b]=slots[n%slots.length]
+  const cx=x??a*W,cy=y??b*H
+  const angle=[-.42,-.24,-.35,-.17,-.54,-.35,-.26,-.5][n%8]
+  const cos=Math.cos(angle),sin=Math.sin(angle)
+  return Array.from({length:57},(_,j)=>{
+   const t=j/56,u=(t-.5)*W*.465*scale
+   const v=(.038*Math.sin(6.7*t+.48*n)+.013*Math.cos(12*t+n)-.083*t**9)*W*scale
+   return [clamp(cx+u*cos-v*sin,3,W-4),clamp(cy+u*sin+v*cos,3,H-4)]
+  })
+ }
+ function finish(){
+  if(!anim)return
+  const {before,c,scale}=anim
+  for(let k=0;k<N;k++)field[8*k+c]=before[k]+mask[k]*scale
+  anim=null;stop()
+ }
+ function showStream(now){
+  if(!anim)return
+  frame=0
+  const {start,before,c,scale}=anim
+  const t=clamp(((Number.isFinite(now)?now:start+400)-start)/370),p=.015+.985*(1-(1-t)**1.34)
+  if(t>=1){finish();draw();return}
+  for(let k=0;k<N;k++){
+   const edge=clamp((p-stepMap[k])/.105+.48)
+   field[k*8+c]=before[k]+mask[k]*scale*edge*edge*(3-2*edge)
+  }
+  draw(true)
+  frame=requestAnimationFrame(showStream)
+ }
+ function drop(c,amount,x,y,repeat=0){
+  finish();stop()
+  const order=repeat?Math.max(0,seq-1):seq++
+  const size=(amount===1?.62:1)*(1+.042*repeat)
+  const path=pathFor(order,x,y,size)
+  const mass=ribbon(path,W*.073*size)
+  const before=new Float32Array(N)
+  for(let k=0;k<N;k++)before[k]=field[8*k+c]
+  anim={before,c,scale:unit*amount/mass,start:performance.now()}
+  if(still||reduced||!view.getBoundingClientRect||typeof requestAnimationFrame!=='function'){finish();draw()}
+  else showStream(anim.start)
+  return path.at(-1)
+ }
+ // Direct squeeze: the entire user path is a single undoable deposit.
+ // Preview from the original mass so event frequency cannot add extra pigment.
+ function pathPreview(done=false){
+  frame=0
+  if(!drag)return
+  const {points,c,before,length}=drag
+  let path
+  if(length<W*.035)path=pathFor(seq,...points[0],.54)
+  else{
+   const n=Math.min(80,Math.max(6,Math.ceil(length/4)))
+   let j=1,dist=0
+   path=Array.from({length:n+1},(_,i)=>{
+    const target=length*i/n
+    while(j<points.length-1&&dist+points[j][2]<target)dist+=points[j++][2]
+    const a=points[j-1],b=points[j],t=clamp((target-dist)/b[2])
+    return [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]
+   })
+  }
+  const mass=ribbon(path,W*.055)
+  const scale=unit*drag.drops*4/mass
+  for(let k=0;k<N;k++)field[8*k+c]=before[k]+mask[k]*scale
+  draw(!done)
+ }
+ function extend(c,xy,limit){
+  if(!limit)return 0
+  if(!drag){
+   finish();stop()
+   const before=new Float32Array(N)
+   for(let k=0;k<N;k++)before[k]=field[k*8+c]
+   drag={c,points:[xy],length:0,before,drops:1}
+  }else{
+   const a=drag.points.at(-1),d=Math.hypot(xy[0]-a[0],xy[1]-a[1])
+   if(d>=1.3&&drag.length<W*1.6){
+    drag.points.push([...xy,d]);drag.length+=d
+    drag.drops=Math.min(limit,8,1+Math.floor(drag.length/(W*.205)))
+   }
+  }
+  if(!frame)frame=requestAnimationFrame(()=>pathPreview())
+  return drag.drops
+ }
+ function endDrag(commit){
+  if(!drag)return 0
+  stop()
+  const {before,c,drops}=drag
+  if(commit){pathPreview(true);seq++}
+  else{
+   for(let k=0;k<N;k++)field[8*k+c]=before[k]
+   draw()
+  }
+  drag=null
+  return drops
+ }
+ // Older recipes store amounts but no surface. Re-lay the pigments by weight
+ // for sampling, without touching the original recipe or its brush.
+ function layOut(){
+  finish();stop();field.fill(0);seq=0
+  const q=config().pigmentsQ4
+  for(let c=0;c<8;c++)if(q[c]){
+   const mass=ribbon(pathFor(seq++,null,null,1.07),.082*W)
+   for(let k=0;k<N;k++)field[k*8+c]=mask[k]*unit*q[c]/mass
+  }
+  draw()
+ }
+ function even(){
+  finish();stop();field.fill(0);seq=0
+  const q=config().pigmentsQ4
+  if(Pigment.sum(q)){
+   const path=pathFor(0,W*.51,H*.57,1.23)
+   const mass=ribbon(path,W*.138)
+   for(let j=0;j<N;j++)for(let i=0;i<8;i++)field[j*8+i]=q[i]*mask[j]*unit/mass
+  }
+  draw()
+ }
+ if(typeof ResizeObserver!=='undefined'&&view.nodeType){
+  observer=new ResizeObserver(()=>{if(!disposed&&!anim&&!ticks)draw()})
+  observer.observe(view)
+ }
+ return {sample,stop(){finish();stop();draw()},destroy(){disposed=true;observer?.disconnect();stop();anim=null;drag=null},
+  poster(ids){
+   const q=config().pigmentsQ4
+   for(const c of ids){
+    q[c]+=4
+    const mass=ribbon(pathFor(seq++,null,null,1.07),.082*W)
+    for(let k=0;k<N;k++)field[k*8+c]+=mask[k]*unit*4/mass
+   }
+   draw()
+  },
+  quality(value){quality=value;draw()},draw,even,layOut,push,drop,extend,endDrag,reconcile(){finish();reconcile()},quiet:v=>{still=v;finish();stop();draw()},
+  snapshot(compact=false){
+   finish()
+   if(!compact)return field.slice()
+   const parts=[]
+   for(let c=0;c<8;c++){
+    if(!config().pigmentsQ4[c])continue
+    const data=new Float32Array(N)
+    for(let k=0;k<N;k++)data[k]=field[8*k+c]
+    parts.push([c,data])
+   }
+   return {seq,parts}
+  },
+  restore:f=>{finish();stop();if(f.parts){
+    field.fill(0)
+    for(const [c,data] of f.parts){
+     if(data.length===N){for(let k=0;k<N;k++)field[8*k+c]=data[k];continue}
+     // Reopen a board after a change of device quality tier.
+     const oldW=data.length===224*126?224:352,oldH=oldW*9/16
+     for(let y=0;y<H;y++)for(let x=0;x<W;x++)
+      field[8*(y*W+x)+c]=data[Math.floor((y+.5)*oldH/H)*oldW+Math.floor((x+.5)*oldW/W)]
+    }
+   }else field.set(f)
+   seq=f.seq||0;draw()},
+  xy(e){
+   const r=rect()
+   return [clamp((e.clientX-r.left)/r.width*W,3,W-4),clamp((e.clientY-r.top)/r.height*H,3,H-4)]
+  }}
+}
+
+;
+'use strict'
+function paintLab(root,host){
+ const P=Pigment,Q=P.one(-1),clone=v=>JSON.parse(JSON.stringify(v))
+ const $=id=>root.querySelector('#pl-'+id)
+ const get=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('impasto16-'+key))??fallback}catch{return fallback}}
+ let volatile=false
+ function put(k,v){try{localStorage.setItem('impasto16-'+k,JSON.stringify(v))}catch{volatile=true}}
+ const levels=['쉬움','보통','어려움','전문가'],modes=['자유 연습','다섯 색 도전','오늘의 색']
+ const today=()=>{const d=new Date();return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()}
+ const pct=n=>n<0?'—':(n/10).toFixed(1)+'%'
+ const str=q=>q.map((a,i)=>a?P.names[i]+' '+a/4:'').filter(Boolean).join(' · ')
+ const tone=q=>P.label(P.rgb(q))
+ const recipeTitle=v=>P.pairLabels(v)?.join(' + ')||tone(v.pigmentsQ4)
+ let wetDraft=null,fromRail=false
+ const empty=()=>P.recipe(Q,'water',0,65)
+ const which=r=>r.medium.kind==='water'?'수채화':r.medium.kind==='gel'?'유화 · 젤':'유화 · 오일'
+ const tag=(id,title,cls='')=>'<button type="button" class="'+cls+'" id="pl-'+id+'">'+title+'</button>'
+ const group=items=>'<div class="pl-row">'+items.join('')+'</div>'
+ const name=(v)=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+ const on=(id,fn)=>{if($(id))$(id).onclick=e=>{if(!hold&&!hand)return fn(e)}}
+ const say=msg=>{if(!$('notice'))return;$('notice').textContent=msg;clearTimeout(timer);timer=setTimeout(()=>{if($('notice'))$('notice').textContent=''},3400)}
+ let timer,page,board,undo=[],redo=[],hand=null,knife=true,hold,stopHolding=()=>{}
+ let draft=get('draft',null),game=get('game',null),level=get('level',0)
+ if(!P.valid(draft))draft=null
+ let r=draft?clone(draft):empty()
+ if(!Number.isInteger(level)||!P.levels[level])level=0
+ if(game&&(!P.validQ(game.q)||!Array.isArray(game.targets)||!game.targets.every(P.validQ)||!P.levels[game.level]||!Array.isArray(game.cards)||!game.finished&&!game.targets[game.i]))game=null
+ const memory={water:[0,65,false],fluid:[0,65,false],gel:[8,90,false]}
+ let stats=get('stats',{wins:0,perfect:0,run:0,longest:0,days:{}}),shelf=get('shelf',[])
+ shelf=Array.isArray(shelf)?shelf.filter(P.valid).slice(0,120):[]
+ let sound=get('sound',true),quiet=get('quiet',false)
+ let family=get('family',0),leftHand=get('left',false),quality=get('quality',0)
+ if(![0,1,2].includes(quality))quality=0
+ const qualityNames=['자동','선명하게','가볍게']
+ if(!stats?.days||typeof stats.days!=='object')stats={wins:0,perfect:0,run:0,longest:0,days:{}}
+ for(const [key,v] of Object.entries(stats.days))if(!/^\d{8}$/.test(key)||!P.validQ(v?.q)||!Number.isInteger(v.best))delete stats.days[key]
+ const press=(id,state)=>$(id)?.setAttribute('aria-pressed',String(!!state))
+ function popup(title,html,init){
+  const box=$('popup')
+  box.innerHTML='<div class="pl-top"><strong>'+title+'</strong>'+tag('dismiss','닫기')+'</div>'+html
+  on('dismiss',()=>box.close());init();box.showModal()
+ }
+ function settings(){
+  popup('물감실 설정',group([tag('sound','소리'),tag('left','왼손')])+'<b>물감판 해상도</b>'+group(qualityNames.map((n,i)=>tag('quality'+i,n)))+'<small>튜브를 물감판으로 끌어 한 줄로 짜 보세요. 길게 누르면 최대 8방울이 나와요. 두 점 찍기로 붓 양쪽에 다른 색을 묻혀 보세요. 왼손 모드는 넓은 화면에서 물감판을 오른쪽에 둬요.</small><small>숫자 1~8로 튜브 선택 · H 힌트 · Ctrl/⌘ Z 되돌리기</small>',()=>{
+   function sync(){
+    $('sound').textContent=sound?'소리 켬':'소리 끔'
+    $('left').textContent=leftHand?'왼손 켬':'왼손 끔'
+    press('sound',sound);press('left',leftHand)
+    qualityNames.forEach((n,i)=>{press('quality'+i,i===quality);$('quality'+i).classList.toggle('sel',i===quality)})
+    root.classList?.toggle('pl-left',!!leftHand)
+   }
+   on('sound',()=>{sound=!sound;put('sound',sound);sync();chime()})
+   on('left',()=>{leftHand=!leftHand;put('left',leftHand);sync()})
+   qualityNames.forEach((n,i)=>on('quality'+i,()=>{quality=i;put('quality',i);board?.quality(i);sync()}))
+   sync()
+  })
+ }
+ const families=['모든 색','따뜻한 색','시원한 색','차분한 색']
+ function familyFor(q){
+  const [,a,b]=P.lab(q)
+  if(Math.hypot(a,b)<31)return 3
+  return a+b>0?1:2
+ }
+ let ac
+ function chime(won=false){
+  if(!sound)return
+  if(host&&!host.sound())return
+  try{
+   ac??=new AudioContext()
+   if(ac.state==='suspended')ac.resume().catch(()=>{})
+   const t=ac.currentTime
+   for(const f of won?[523,659,784]:[420]){
+    const osc=ac.createOscillator(),g=ac.createGain(),a=t+(won?[523,659,784].indexOf(f)*.085:0)
+    osc.frequency.setValueAtTime(f,a);osc.frequency.exponentialRampToValueAtTime(won?f:720,a+.08)
+    g.gain.setValueAtTime(.0001,a);g.gain.exponentialRampToValueAtTime(.044*(host?host.sound():1),a+.01);g.gain.exponentialRampToValueAtTime(.0001,a+(won?.36:.09))
+    osc.connect(g);g.connect(ac.destination);osc.start(a);osc.stop(a+.4)
+   }
+  }catch{}
+ }
+ function persist(){
+  if(page==='game'){game.q=r.pigmentsQ4.slice();put('game',game);put('stats',stats)}
+  if(page==='mix'){draft=clone(r);put('draft',draft)}
+ }
+ function rememberSurface(){
+  if(page==='mix'&&board){
+   const field=P.valid(r)?board.snapshot(true):null
+   wetDraft=field?{field,q:r.pigmentsQ4.slice()}:null
+   host?.remember?.(clone(r),field)
+  }
+ }
+ function stop(){
+  stopHolding();rememberSurface()
+  board?.destroy();board=null;hand=null;clearTimeout(timer);fromRail=false
+ }
+ function shell(next,body){
+  stop();page=next;root.scrollTop=0
+  root.classList?.toggle('pl-left',!!leftHand)
+  root.innerHTML=`<div class="pl-wrap pl-page-`+next+`"><div class="pl-head">
+  <button id="pl-brand" aria-label="색 맞추기 홈"><span class="pl-icon"></span><span class="pl-word">Impasto</span></button>
+  <nav>`+[ ['home','색 맞추기'],['mix','색 섞기'],['shelf','내 물감'] ].map(([k,t])=>tag(k,t,(next===k||k==='home'&&['game','end'].includes(next))?'sel':'')).join('')+
+  '</nav>'+tag('prefs','설정')+(host?tag('close','✕'):'')+'</div>'+body+
+  '<dialog id="pl-popup" aria-label="상세 보기"></dialog><div id="pl-notice" role="status"></div><input type="file" id="pl-file" accept=".impastopaint,.json" hidden></div>'
+  on('brand',home);on('home',home);on('mix',()=>mix());on('shelf',()=>showShelf())
+  on('prefs',settings)
+  if(host){$('close').setAttribute('aria-label','그림으로 돌아가기');on('close',host.close)}
+  $('file').onchange=async e=>{
+   const file=e.target.files[0];if(!file)return
+   try{
+    if(file.size>16384)throw Error()
+    const rec=JSON.parse(await file.text())
+    if(!P.valid(rec))throw Error()
+    mix(rec);say('불러온 물감을 확인하고 저장하거나 칠해 보세요.')
+   }catch{say('읽을 수 없는 물감 파일이에요. 기존 배합은 그대로예요.')}
+   e.target.value=''
+  }
+  if(volatile)say('저장 공간이 부족해요. 물감 파일로 보관해 주세요.')
+ }
+ function home(){
+  const current=game&&!game.finished,day=stats.days[today()]
+  const date=new Date()
+  let streak=0
+  if(!day)date.setDate(date.getDate()-1)
+  while(stats.days[date.getFullYear()*10000+(date.getMonth()+1)*100+date.getDate()]){
+   streak++;date.setDate(date.getDate()-1)
+  }
+  shell('home',`<div class="pl-hero"><div class="pl-splash"><canvas id="pl-art" aria-hidden="true"></canvas></div>
+   <div><span class="pl-kicker">COLOR CHALLENGE &nbsp; / &nbsp; `+String(today()).slice(4,6)+'.'+String(today()).slice(6)+`</span>
+   <h1>오늘은 어떤 색을<br>만들어 볼까?</h1><p>95%면 성공, 99%면 Perfect!</p>
+   `+group([tag('day',day?'오늘의 색  ·  '+pct(day.best):'오늘의 색  →','go'),current?tag('resume','이어서 · '+(game.i+1)+'번'):''])+`</div></div>
+   <div class="pl-choices"><div class="pl-level"><strong>난이도</strong>`+group(levels.map((n,i)=>tag('l'+i,n,i===level?'sel':'')))+`</div>
+   <div class="pl-filter"><span>연습 색</span>`+families.map((n,i)=>tag('family'+i,n,i===family?'sel':'')).join('')+`</div>
+   </div><div class="pl-games">`+[['practice','01','자유 연습','마음껏 섞고 힌트도 받아요'],['five','05','다섯 색 도전','다섯 칸을 채워 나만의 팔레트 완성'],['freemix','∞','자유롭게 섞기','수채화와 유화로 시험해 봐요']].map(([id,n,t,d])=>tag(id,'<em>'+n+'</em><strong>'+t+'</strong><small>'+d+'</small>')).join('')+
+   '</div><div class="pl-stats"><span>성공 '+stats.wins+'회　·　Perfect '+stats.perfect+'회</span>'+tag('records','내 기록')+(game?.finished?tag('review','지난 도전'):'')+'</div>')
+  on('records',()=>{
+   const days=Object.entries(stats.days).reverse().slice(0,14)
+   let start=0
+   function history(){
+    const set=days.slice(start,start+4)
+    popup('내 기록','<div>최장 연속 성공 '+stats.longest+'회 · 오늘의 색 '+streak+'일 연속</div><div class="pl-days">'+(set.length?set.map(([d,v])=>tag('day'+d,'<span style="background:'+P.css(v.q)+'"></span>'+d.slice(4,6)+'.'+d.slice(6)+' · '+pct(v.best))).join(''):'오늘의 색에 도전해 보세요.')+'</div>'+group([tag('prevDay','이전'),tag('nextDay','다음')]),()=>{
+     for(const [d,v] of set)on('day'+d,()=>mix(P.recipe(v.q)))
+     $('prevDay').disabled=!start;$('nextDay').disabled=start+4>=days.length
+     for(const [id,step] of [['prevDay',-4],['nextDay',4]])on(id,()=>{start+=step;$('popup').close();history()})
+    })
+   }
+   history()
+  })
+  families.forEach((_,i)=>press('family'+i,i===family))
+  levels.forEach((_,i)=>press('l'+i,i===level))
+  families.forEach((_,i)=>on('family'+i,()=>{family=i;put('family',i);home()}))
+  on('review',()=>results())
+  levels.forEach((_,i)=>on('l'+i,()=>{level=i;put('level',i);home()}))
+  on('day',()=>{if(game?.kind===2&&game.date===today()&&!game.finished)play();else begin(2)})
+  on('practice',()=>begin(0));on('five',()=>begin(1));on('freemix',()=>mix());on('resume',play)
+  const cover=P.recipe(Q,'gel',4)
+  const demo=pigmentBoard($('art'),()=>cover)
+  demo.poster([0,3,2])
+  demo.destroy()
+ }
+ function begin(kind){
+  if(game&&!game.finished&&(game.i||game.bestQ||game.q.some(Boolean))&&!confirm('진행 중인 도전을 새 문제로 바꿀까요? 저장한 물감은 남아요.'))return
+  const date=today(),difficulty=kind===2?1:level,targets=[],seed=kind===2?date:Date.now()>>>0
+  // Give a new player a chromatic first challenge. Keep achievable whole-drop
+  // targets, stored sessions and the unobstructed neutral family option.
+  for(let i=0;i<(kind===1?5:1);i++){
+   const base=seed+i*137617
+   let pick,best=-Infinity
+   for(let trial=0;trial<36;trial++){
+    const q=P.mission(difficulty,base+127*trial,targets)
+    const [L,a,b]=P.lab(q),chroma=Math.hypot(a,b)
+    const fits=kind!==0||!family||familyFor(q)===family
+    const desired=kind===0&&family===3?0:difficulty>=2?0:kind===1?[55,42,32,15,0][i]:55
+    const grade=(fits?200:0)+Math.min(desired,chroma)-(desired?Math.max(0,37-L):0)
+    if(grade>best){pick=q;best=grade}
+    if(fits&&grade>=200+desired)break
+   }
+   targets.push(pick)
+  }
+  game={kind,date,level:difficulty,targets,i:0,cards:[],q:Q.slice(),best:-1}
+  play()
+ }
+ function play(){
+  stop();r=P.recipe(game.q);editor(true)
+ }
+ function mix(rec,field){
+  stop()
+  r=clone(rec||host?.current?.()||draft||empty())
+  if(!field&&wetDraft&&wetDraft.q.every((n,i)=>r.pigmentsQ4[i]===n))field=wetDraft.field
+  editor(false,field||host?.fieldFor?.(r))
+ }
+ function grade(){
+  const q=r.pigmentsQ4,g=game,s=P.score(q,g.targets[g.i])
+  if(s>g.best){g.best=s;g.bestQ=q.slice()}
+  if(!g.revealed){
+   if(s>=950&&!g.first){
+    g.first=q.slice();chime(true)
+    stats.wins++;stats.run++;stats.longest=Math.max(stats.longest,stats.run)
+   }
+   if(s>=990&&!g.perfect){g.perfect=true;stats.perfect++;if(str(g.first)!==str(q))chime(true)}
+   if(g.kind===2&&s>=0&&s>(stats.days[g.date]?.best??-1))stats.days[g.date]={best:s,q:q.slice()}
+  }
+  $('match').textContent=pct(s)
+  $('best').textContent='최고 '+pct(g.best)
+  $('best').disabled=!g.bestQ
+  $('first').hidden=!g.first
+  $('flag').textContent=g.revealed?'예시 연습':g.perfect?'Perfect!':g.first?'성공! 99% 도전':'95% 도전'
+  $('flag').classList.toggle('success',!!g.first)
+  $('meter').style.width=Math.max(0,s/10)+'%'
+  $('next').textContent=g.first||g.revealed?(g.i+1===g.targets.length?'결과 보기':'다음 색 →'):'건너뛰기'
+  $('clue').textContent=g.revealed?'예시 · '+str(g.targets[g.i]):''
+  $('toMix').disabled=!P.sum(q)
+  $('match').setAttribute('aria-label','일치율 '+pct(s)+' '+$('flag').textContent)
+  $('my').setAttribute('aria-label',P.sum(q)?'내 색 '+tone(q):'내 색 없음')
+  $('target').setAttribute('aria-label','목표색 '+tone(g.targets[g.i]))
+ }
+ function advance(){
+  const g=game
+  if(!g.first&&!g.revealed)stats.run=0
+  g.cards.push({target:g.targets[g.i],best:g.best,q:g.bestQ,first:g.first,revealed:g.revealed})
+  g.i++
+  if(g.i===g.targets.length){g.finished=true;persist();results();return}
+  Object.assign(g,{best:-1,q:Q.slice(),bestQ:null,first:null,perfect:false,revealed:false,hints:0})
+  play()
+ }
+ function hint(){
+  const q=r.pigmentsQ4,t=game.targets[game.i],base=P.score(q,t)
+  let best=base,msg='최고 배합을 불러와서 다시 조절해 봐요.'
+  if(!game.hints&&base>=0){
+   const [l,a,b]=P.lab(q),[L,A,B]=P.lab(t)
+   const d=[L-l,A-a,B-b],j=d.map(Math.abs).indexOf(Math.max(...d.map(Math.abs)))
+   msg='조금 더 '+(d[j]>0?['밝게','붉게','노랗게']:['어둡게','초록빛으로','파랗게'])[j]+' 섞어 봐요.'
+  }else for(const i of P.levels[game.level][0])for(const n of [4,-4]){
+   const test=q.slice();test[i]+=n
+   if(!P.validQ(test))continue
+   const s=P.score(test,t)
+   if(s>best){best=s;msg=P.names[i]+' 한 방울 '+(n>0?'더 짜 볼까요?':'덜어 볼까요?')}
+  }
+  if(best===base&&base<1000&&game.hints){
+   const i=t.findIndex((v,i)=>v>0&&!q[i])
+   msg=i>=0?P.names[i]+'도 섞어 보세요.':'한 방울씩 덜어 비율을 바꿔 보세요.'
+  }
+  game.hints=(game.hints||0)+1
+  $('clue').textContent=base===1000?'완벽하게 맞았어요!':msg
+ }
+ function results(index=0){
+  const cards=game.cards,success=cards.filter(c=>c.first),perfect=success.filter(c=>c.best>=990)
+  const c=cards[index]
+  shell('end','<div class="pl-final"><div class="pl-top"><h1>나의 색 기록</h1><span>성공 '+success.length+' / '+cards.length+'　·　Perfect '+perfect.length+'회</span></div>'+
+   '<div class="pl-strip">'+cards.map((v,i)=>tag('pick'+i,'<span style="background:'+P.css(v.target)+'"></span>'+(i+1),i===index?'sel':'')).join('')+'</div>'+
+   '<div class="pl-report"><div class="pl-twins"><span style="background:'+P.css(c.target)+'"><b>목표색</b></span><span style="background:'+(c.q?P.css(c.q):'#eceef3')+'"><b>'+(c.q?'내 최고 색':'빈 팔레트')+'</b></span></div>'+
+   '<div><strong>'+tone(c.target)+' · '+pct(c.best)+' · '+(c.revealed?'연습':!c.first?'미완성':'성공')+'</strong><small>예시　'+str(c.target)+'</small><small>내 색　'+(c.q?str(c.q):'—')+'</small>'+
+   group([tag('card'+index,'다시 도전'),c.q?tag('take'+index,'최고 색 쓰기'):'',c.q?tag('save'+index,'저장'):''])+'</div></div>'+
+   group([tag('again','한 판 더','go'),tag('bank','모두 저장'),tag('main','처음으로')])+'</div>')
+  $('bank').disabled=!cards.some(c=>c.q)
+  cards.forEach((v,i)=>{on('pick'+i,()=>results(i));press('pick'+i,i===index)})
+  cards.forEach((c,i)=>{
+   on('take'+i,()=>mix(P.recipe(c.q)))
+   on('save'+i,()=>bank([P.recipe(c.q,'water',0,65,false,tone(c.q))]))
+   on('card'+i,()=>{game={level:game.level,kind:0,targets:[c.target],i:0,q:Q.slice(),cards:[],best:-1};play()})
+  })
+  on('bank',()=>bank(cards.filter(c=>c.q).map(c=>P.recipe(c.q,'water',0,65,false,tone(c.q)))))
+  on('again',()=>begin(game.kind));on('main',home)
+ }
+
+ // Vector metal tube with a wet bead, threaded neck, foil seam and real pigment band.
+ let serial=0
+ function tubeArt(i){
+  const ink=P.css(P.one(i)),id='foil-'+(++serial),label=i===6||i===0||i===4?'#172242':'#fff'
+  return `<svg class="pl-paintTube" viewBox="0 0 92 162" aria-hidden="true" focusable="false">
+   <defs>
+    <linearGradient id="${id}steel"><stop stop-color="#666974"/><stop offset=".12" stop-color="#d9dbdd"/><stop offset=".27" stop-color="#fff"/><stop offset=".55" stop-color="#d6d5ce"/><stop offset=".81" stop-color="#9c9da1"/><stop offset="1" stop-color="#e6e3d9"/></linearGradient>
+    <linearGradient id="${id}skin"><stop stop-color="#0c163e" stop-opacity=".36"/><stop offset=".14" stop-color="#1d2243" stop-opacity="0"/><stop offset=".23" stop-color="#fff" stop-opacity=".29"/><stop offset=".46" stop-color="#fff" stop-opacity="0"/><stop offset=".85" stop-color="#122046" stop-opacity=".18"/><stop offset="1" stop-color="#fff" stop-opacity=".28"/></linearGradient>
+    <radialGradient id="${id}bead" cx=".34" cy=".25" r=".79"><stop stop-color="white"/><stop offset=".25" stop-color="${ink}"/><stop offset=".78" stop-color="${ink}"/><stop offset="1" stop-color="#101224" stop-opacity=".24"/></radialGradient>
+   </defs>
+   <g stroke="#2b3442" stroke-width="1.1" stroke-opacity=".35" fill="url(#${id}steel)">
+    <path d="M32 36V18Q46 13 60 18V36Z"/>
+    <path d="M17 50Q17 43 31 35H61Q75 43 75 50Z"/>
+    <rect x="29" y="30" width="34" height="5" rx="2"/>
+    <path d="M32 21L60 19M32 25L60 23M32 29L60 27" stroke-width="2.4"/>
+   </g>
+   <path class="pl-bead" fill="${ink}" d="M31 19Q29 13 37 9Q44 7 50 1Q50 7 56 10Q62 14 61 19Q44 22 31 19Z"/>
+   <path fill="url(#${id}bead)" d="M31 19Q29 13 37 9Q44 7 50 1Q50 7 56 10Q62 14 61 19Q44 22 31 19Z"/>
+   <path fill="#faf9f4" stroke="#252636" stroke-opacity=".28" d="M17 49Q46 44 75 49L82 149H10Z"/>
+   <path fill="${ink}" d="M17 49Q46 44 75 49L79 113Q46 119 13 113ZM12 130Q46 134 80 130L81 142H11Z"/>
+   <g fill="${label}">
+    <path d="M48 57C49 68 58 68 58 77A12 12 0 1 1 34 77C34 71 41 68 48 57Z"/>
+    <path d="M23 97Q40 93 69 97V100H23Z" opacity=".9"/>
+   </g>
+   <path d="M39 76Q39 80 42 81" stroke="${ink}" stroke-width="3" stroke-linecap="round" fill="none"/>
+   <path fill="url(#${id}skin)" d="M17 49Q46 44 75 49L82 149H10Z"/>
+   <path d="M24 119H68M31 124H61" stroke="#192340" stroke-width="2" opacity=".75"/>
+   <path d="M12 131L35 149M21 133L43 147M79 138L62 146" stroke="white" stroke-width="3" opacity=".25"/>
+   <rect x="8" y="146" width="76" height="12" rx="2" fill="url(#${id}steel)" stroke="#b0ada5"/>
+   <path d="M11 152H81" stroke="#171721" opacity=".32" stroke-dasharray="1 2" stroke-width="9"/>
+  </svg>`
+ }
+
+ function tube(i){
+  const color=P.css(P.one(i)),label=P.names[i]
+  return `<div class="pl-tube" style="--pig:`+color+`">
+   <button id="pl-t`+i+'" aria-label="'+label+` 한 방울 짜기">`+tubeArt(i)+`
+   <span>`+label+' <strong id="pl-n'+i+'">0</strong></span></button>'+
+   group([tag('minus'+i,'−'),tag('plus'+i,'+')])+'</div>'
+ }
+ function editor(quiz,field){
+  const g=game,ids=quiz?P.levels[g.level][0]:[0,1,2,3,4,5,6,7]
+  const left=quiz?`<div class="pl-top"><span>`+modes[g.kind]+'　/　'+levels[g.level]+'</span><strong>'+(g.i+1)+' / '+g.targets.length+'</strong></div>':''
+  const picker=`<div id="pl-pickBar" hidden>
+    <span id="pl-pickHint" role="status"></span>`+tag('pickCancel','취소')+`</div>
+    <div id="pl-pickDeck" hidden>
+     <div class="pl-samples">`+tag('slot0','① 첫 색')+tag('flip','⇄')+tag('slot1','② 두 번째 색')+`</div>
+     <canvas id="pl-streak" aria-label="두 색을 묻힌 붓의 시험 획"></canvas>
+     <div class="pl-commit">`+tag('autoPair','자동 선택')+tag('pickDone','붓에 묻히기','go')+`</div>
+    </div>`
+  const boardHTML=`<div class="pl-main"><div class="pl-well">
+    <canvas id="pl-pool" aria-label="물감판"></canvas>
+    <span class="pl-pin" id="pl-pin0" hidden>1</span><span class="pl-pin" id="pl-pin1" hidden>2</span><span id="pl-aim" hidden></span><span id="pl-guide">튜브를 누르거나 이곳으로 끌어 보세요</span>`+(quiz?'<p id="pl-clue" aria-live="polite"></p>':'')+`</div>
+    <div class="pl-tools">`+[tag('hand','손'),tag('knife','나이프'),tag('even','고루 섞기'),tag('pick','두 점 찍기'),tag('quiet','움직임')].join('')+`</div>
+    <div class="pl-actions">`+group([tag('undo','↶'),tag('redo','↷'),tag('clear','비우기')])+'<span id="pl-total"></span></div>'+
+    '<div class="pl-tubes" style="--tubes:'+ids.length+'">'+ids.map(tube).join('')+'</div>'+picker+'</div>'
+  const compare=`<div class="pl-compare"><div><span id="pl-mineLabel">`+(quiz?'내 색':'다 섞이면')+`</span><div id="pl-my" role="img"></div></div>`+
+   (quiz?'<div><span>목표 · '+tone(g.targets[g.i])+'</span><div id="pl-target" role="img" style="background:'+P.css(g.targets[g.i])+'"></div></div>':'<div id="pl-recipe"></div><button type="button" id="pl-repick">두 점 찍기</button>')+'</div>'
+  const gamePanel=quiz?'<div class="pl-round">'+left+'</div>'+`<div class="pl-meter"><span id="pl-meter"></span></div><div class="pl-top"><strong id="pl-match" aria-live="polite"></strong><span id="pl-flag"></span></div>`+
+   group([tag('best','최고 —'),tag('first','첫 성공')])+
+   group([tag('hint','힌트'),tag('reveal','예시'),tag('next','다음 색','go')])+tag('toMix','그림에 쓰기 →','full'):''
+  const materials=`<div class="pl-type">`+group([tag('water','수채화'),tag('fluid','유화'),tag('gel','유화 젤')])+`</div>
+    <div class="pl-presets" id="pl-presets"></div>
+    <label class="pl-range"><span id="pl-medium"></span><input type="range" min="0" step="1" max="64" id="pl-amount" aria-label="매질 양"></label>
+    <label class="pl-range"><span id="pl-loadLabel"></span><input type="range" min="1" max="100" id="pl-load" aria-label="붓에 묻힌 양"></label>
+    <div class="pl-paper"><canvas id="pl-paper" aria-label="시험지에 직접 그어 보세요"></canvas>
+    `+group([tag('wet','마른 종이'),tag('split','두 색 결'),tag('wipe','지우기')])+'</div>'+
+    group([tag('plain',host?'색만 쓰기':'HEX 복사'),tag('apply',host?'물감째 쓰기':'작업실로 보내기','go')])+
+    '<div class="pl-save"><input id="pl-name" type="text" maxlength="40" placeholder="내 물감 이름" aria-label="물감 이름">'+tag('save','저장')+tag('export','파일 받기')+'</div>'+
+    group([tag('import','불러오기'),tag('double','두 배로'),host?tag('simple','간편 혼합'):''])+
+    '<small id="pl-info">팔레트 전체를 고르게 섞은 색을 사용해요.</small>'
+  shell(quiz?'game':'mix',(quiz?'':'<div class="pl-tabs">'+tag('boardTab','물감판','sel')+tag('mediaTab','재료와 시험지')+'</div>')+'<div id="pl-editor" class="pl-editor '+(quiz?'game':'free')+'">'+boardHTML+'<div class="pl-side">'+compare+(quiz?gamePanel:materials)+'</div></div>')
+  for(const [id,title] of [['undo','되돌리기'],['redo','다시 실행'],['best','최고 배합 복구'],['first','첫 성공 배합 복구']])$(id)?.setAttribute('title',title)
+  function tab(second){
+   const id=second?'mediaTab':'boardTab'
+   $('editor').classList.toggle('pl-material',second)
+   for(const tab of ['boardTab','mediaTab']){$(tab).classList.toggle('sel',tab===id);press(tab,tab===id)}
+  }
+  if(!quiz)for(const id of ['boardTab','mediaTab'])on(id,()=>{if(!picking)tab(id==='mediaTab')})
+  let picking=null,showingMedia=false
+  undo=[];redo=[]
+  board=pigmentBoard($('pool'),()=>r,quality);board.quiet(quiet);if(field)board.restore(field)
+  else if(!quiz&&P.pair(r.pigmentsQ4))board.layOut()
+  else board.even()
+  function snapshot(){return {r:clone(r),field:board.snapshot(true)}}
+  function mark(){undo.push(snapshot());if(undo.length>12)undo.shift();redo=[]}
+  function restore(from,to){
+   if(!from.length||hold||hand)return
+   to.push(snapshot());const prev=from.pop();r=prev.r;board.restore(prev.field);refresh()
+  }
+  function replace(q){mark();r.pigmentsQ4=q.slice();board.even();refresh()}
+  function add(i,n,xy,commit=true,repeat=0){
+   if(picking||hand||hold?.preview)return
+   const q=r.pigmentsQ4
+   if(q[i]+n<0||q[i]+n>1024)return
+   if(commit)mark()
+   q[i]+=n
+   if(n>0){
+    board.drop(i,n,xy?.[0],xy?.[1],repeat)
+   }
+   else{board.reconcile();board.draw()}
+   refresh()
+  }
+  function refresh(){
+   const q=r.pigmentsQ4,total=P.sum(q),col=P.css(q)
+   if(volatile&&$('notice')&&!$('notice').textContent)say('이 기기에서는 기록이 저장되지 않아요. 물감 파일을 받아 두세요.')
+   if(!quiz&&!total)delete r.brush.pickup
+   if(!quiz&&$('name').value!==r.name)$('name').value=r.name
+   if(quiz)$('mineLabel').textContent=total?'내 색 · '+tone(q):'내 색'
+   $('my').setAttribute('aria-label',total?tone(q):'빈 팔레트')
+   $('my').style.background=total?col:'repeating-linear-gradient(45deg,#edece8 0 8px,#fff 8px 16px)'
+   $('guide').hidden=!!total
+   $('total').textContent=total/4+'방울'+(quiz?'':'  ·  ±¼ 조절')
+   $('undo').disabled=!undo.length;$('redo').disabled=!redo.length
+   $('pick').disabled=!total
+   $('even').disabled=$('clear').disabled=!total
+   ids.forEach(i=>{
+    $('n'+i).textContent=q[i]/4
+    $('t'+i).setAttribute('aria-label',P.names[i]+' '+q[i]/4+'방울, 한 방울 추가')
+    $('t'+i).setAttribute('aria-keyshortcuts',String(ids.indexOf(i)+1))
+    $('minus'+i).disabled=!q[i];$('plus'+i).disabled=q[i]===1024
+    $('t'+i).classList.toggle('filled',!!q[i])
+   })
+   if(quiz)grade()
+   else{
+    $('repick').disabled=!total
+    $('name').placeholder=total?recipeTitle(r):'내 물감 이름'
+    $('recipe').innerHTML=total?'<strong>'+tone(q)+' · '+col.toUpperCase()+'</strong><small>'+str(q)+'</small>':'<strong>나만의 물감</strong><small>탭 1방울 · 꾹 눌러 더 짜기</small>'
+    for(const k of ['save','export','plain','apply','double'])$(k).disabled=!total
+    materialUI();paper()
+   }
+   persist()
+  }
+  function tools(){
+   $('knife').classList.toggle('sel',knife);$('hand').classList.toggle('sel',!knife)
+   press('knife',knife);press('hand',!knife);press('quiet',!quiet)
+   $('quiet').textContent=quiet?'효과 끔':'효과 켬'
+  }
+  tools()
+  on('knife',()=>{knife=true;tools()});on('hand',()=>{knife=false;tools()})
+  on('quiet',()=>{if(hold||hand)return;quiet=!quiet;put('quiet',quiet);board.quiet(quiet);tools()})
+  on('undo',()=>restore(undo,redo));on('redo',()=>restore(redo,undo))
+  on('even',()=>{if(hold||hand)return;mark();board.even();refresh()})
+  on('clear',()=>{if(hold||hand)return;mark();r=empty();board.even();refresh()})
+  const pool=$('pool')
+  const hex=color=>'#'+color.map(n=>n.toString(16).padStart(2,'0')).join('').toUpperCase()
+  const toPaint=()=>{
+   const q=r.pigmentsQ4
+   return P.recipe(q,'water',Math.min(1024,P.sum(q)),60,false)
+  }
+  function carry(colors){
+   const next=toPaint()
+   if(colors){next.brush.split=true;next.brush.pickup=colors}
+   // Keep the swirls intact when moving from a live challenge to the studio.
+   mix(next,board.snapshot(true))
+   $('mediaTab').onclick()
+  }
+  const locationOf=e=>{
+   const a=pool.getBoundingClientRect()
+   return [(e.clientX-a.left)/a.width,(e.clientY-a.top)/a.height]
+  }
+  function position(el,[u,v],c){
+   el.hidden=false
+   Object.assign(el.style,{left:100*u+'%',top:100*v+'%',background:c?hex(c):'transparent'})
+  }
+  function hover(e){
+   const point=locationOf(e),color=board.sample(...point)
+   position($('aim'),point,color)
+   $('pickHint').textContent=color?(picking.index+1)+'번 · '+P.label(color)+' '+hex(color):'물감 위로 옮겨 주세요'
+  }
+  function take(pos){
+   const color=board.sample(...pos)
+   $('aim').hidden=true
+   if(!color){$('pickHint').textContent='빈 곳이에요. 물감을 찍어 주세요.';return}
+   const {slots,index}=picking
+   picking.cursor=pos
+   slots[index]={pos,color}
+   picking.index=1-index
+   showPicks()
+  }
+  function showPicks(){
+   const {slots,index}=picking,ready=slots.every(Boolean)
+   for(let i=0;i<2;i++){
+    const s=slots[i],btn=$('slot'+i),pin=$('pin'+i)
+    btn.innerHTML='<span style="background:'+(s?hex(s.color):'#ffffff')+'"></span>'+(i+1)+' '+(s?P.label(s.color):i?'두 번째 색':'첫 색')
+    btn.title=s?P.label(s.color)+' · '+hex(s.color):'물감판에서 색을 찍어요'
+    btn.classList.toggle('pl-active',index===i);press('slot'+i,index===i)
+    pin.hidden=true
+    if(s?.pos)position(pin,s.pos,s.color)
+   }
+   $('flip').disabled=$('pickDone').disabled=!ready
+   $('pickHint').textContent=ready?(index+1)+'번을 다시 찍거나 붓에 묻혀요':(index===0?'첫 번째':'두 번째')+' 색을 물감판에서 찍어요'
+   const cv=$('streak')
+   const first=slots.find(Boolean)
+   cv.hidden=!first
+   if(!first)return
+   const preview=quiz?toPaint():clone(r)
+   preview.brush.split=true;preview.brush.pickup=slots.map(s=>s?.color||first.color)
+   // Use the painting engine, including water, gel and brush load.
+   const w=480,h=132
+   const base=P.rgb(preview.pigmentsQ4),radius=25*P.params(preview).width
+   const sw=new Paint(cv,w,h,new Uint8ClampedArray(4*w*h).fill(255))
+   sw.rgb.fill(255)
+   let prev
+   for(let x=36;x<=444;x+=8){
+    const pos={x,y:66+16*Math.sin(x/67)}
+    sw.impact({...pos,from:prev||pos,begin:!prev,sweep:true,power0:.68,tool:5,nib:'water',recipe:preview,color:base,power:.68,r:radius})
+    prev=pos
+   }
+   sw.light()
+  }
+  function pickMode(open){
+   $('editor').classList.toggle('pl-picking',open)
+   $('pickBar').hidden=$('pickDeck').hidden=!open
+   for(const id of ['boardTab','mediaTab'])if($(id))$(id).disabled=open
+   const side=root.querySelector('.pl-side')
+   if(side)side.inert=open
+   if(open){
+    board.stop()
+    // A saved brush can have one side replaced even on a fresh palette.
+    const slots=r.brush.pickup?.map(color=>({color}))||[null,null]
+    picking={slots,index:0,cursor:[.5,.5]}
+    $('autoPair').hidden=!r.brush.pickup
+    pool.tabIndex=0
+    pool.setAttribute?.('aria-label','물감판. 방향키로 이동하고 Enter로 색을 찍어요.')
+    pool.focus?.({preventScroll:true})
+    showPicks()
+   }else{
+    picking=null;pool.tabIndex=-1
+    pool.setAttribute?.('aria-label','물감판')
+    for(const id of ['pin0','pin1','aim'])$(id).hidden=true
+   }
+  }
+  pool.onkeydown=e=>{
+   if(!picking||hand)return
+   const move={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]
+   if(!move&&e.key!=='Enter'&&e.key!==' ')return
+   e.preventDefault();e.stopPropagation()
+   if(!move){if(!e.repeat)take(picking.cursor);return}
+   const pos=picking.cursor.map((n,i)=>clamp(n+move[i]*(e.shiftKey?.055:.01)))
+   picking.cursor=pos
+   const color=board.sample(...pos)
+   position($('aim'),pos,color)
+   $('pickHint').textContent=color?P.label(color)+' · Enter로 선택':'빈 곳 · 방향키로 이동'
+  }
+  for(const id of ['pick','repick'])on(id,()=>{
+   if(picking||!P.sum(r.pigmentsQ4))return
+   showingMedia=id==='repick'
+   if(!quiz)tab(false)
+   pickMode(true)
+  })
+  for(let i=0;i<2;i++)on('slot'+i,()=>{picking.index=i;showPicks()})
+  $('flip').setAttribute('aria-label','두 색 순서 바꾸기')
+  $('flip').setAttribute('title','두 색 순서 바꾸기')
+  on('flip',()=>{picking.slots.reverse();showPicks()})
+  on('pickCancel',()=>{
+   pickMode(false)
+   if(fromRail){fromRail=false;return host.close()}
+   if(!quiz)tab(showingMedia)
+   $(showingMedia?'repick':'pick').focus?.({preventScroll:true})
+  })
+  on('autoPair',()=>{
+   pickMode(false);mark();delete r.brush.pickup;r.brush.split=!!P.pair(r.pigmentsQ4)
+   refresh();tab(true)
+  })
+  on('pickDone',()=>{
+   if(!picking?.slots.every(Boolean))return
+   const colors=picking.slots.map(s=>s.color)
+   pickMode(false)
+   if(quiz){carry(colors);return}
+   mark();r.brush.split=true;r.brush.pickup=colors
+   refresh()
+   if(fromRail)return host.apply(clone(r),true)
+   tab(true)
+  })
+
+  const penOK=e=>!(host&&host.pen()&&e.pointerType==='touch')
+  pool.onpointerdown=e=>{
+   if(hand||hold||!penOK(e)||!P.sum(r.pigmentsQ4))return
+   if(picking){
+    if(e.button!==0)return
+    hand={id:e.pointerId,sampling:true};pool.setPointerCapture?.(e.pointerId)
+    hover(e);return
+   }
+   mark();hand={id:e.pointerId,xy:board.xy(e)};pool.setPointerCapture(e.pointerId);$('undo').disabled=false
+  }
+  pool.onpointermove=e=>{
+   if(hand?.id!==e.pointerId)return
+   if(hand.sampling){hover(e);return}
+   const [x,y]=board.xy(e),[a,b]=hand.xy
+   const n=Math.min(12,Math.ceil(Math.hypot(x-a,y-b)/4))
+   for(let j=0;j<n;j++)board.push(a+(x-a)*j/n,b+(y-b)*j/n,(x-a)/n,(y-b)/n,knife)
+   hand.xy=[x,y]
+  }
+  pool.onpointerup=e=>{
+   if(hand?.id!==e.pointerId)return
+   const sampling=hand.sampling;hand=null
+   if(sampling){const pos=locationOf(e);take(pos);return}
+   $('redo').disabled=!redo.length
+  }
+  pool.onpointercancel=pool.onlostpointercapture=e=>{if(hand?.id===e.pointerId){
+   const sampling=hand.sampling;hand=null
+   if(sampling){$('aim').hidden=true;showPicks()}else restore(undo,redo)
+  }}
+  stopHolding=(commit=false)=>{
+   if(!hold)return
+   if(hold.preview){
+    board.endDrag(false)
+    $('guide').hidden=!!P.sum(r.pigmentsQ4)
+    $('total').textContent=P.sum(r.pigmentsQ4)/4+'방울'+(quiz?'':'  ·  ±¼ 조절')
+   }
+   const h=hold
+   clearTimeout(h.timer);h.btn.classList.remove('press');h.ghost?.remove();hold=null
+   if(h.n){
+    if(commit){
+     undo.push(h.before);if(undo.length>12)undo.shift();redo=[]
+    }else{r=h.before.r;board.restore(h.before.field)}
+    refresh()
+   }
+  }
+  for(const i of ids){
+   const btn=$('t'+i),unit=quiz?4:1
+   $('minus'+i).setAttribute('aria-label',P.names[i]+' '+unit/4+'방울 덜기')
+   $('plus'+i).setAttribute('aria-label',P.names[i]+' '+unit/4+'방울 추가')
+   on('minus'+i,()=>add(i,-unit));on('plus'+i,()=>add(i,unit))
+   btn.onclick=e=>{if(!e.detail&&!hold)add(i,4)}
+   btn.oncontextmenu=e=>e.preventDefault()
+   btn.onpointerdown=e=>{
+    if(picking||hand||hold||e.button!==0||r.pigmentsQ4[i]>1020)return
+    btn.setPointerCapture(e.pointerId);btn.classList.add('press')
+    const h=hold={id:e.pointerId,x:e.clientX,y:e.clientY,n:0,btn}
+    function auto(){
+     if(hold!==h||h.drag||r.pigmentsQ4[i]>1020)return
+     if(!h.n)h.before=snapshot()
+     r.pigmentsQ4[i]+=4;board.drop(i,4,undefined,undefined,h.n);h.n++
+     $('guide').hidden=true;$('n'+i).textContent=r.pigmentsQ4[i]/4
+     $('total').textContent='짜는 중 +'+h.n+'방울'
+     $('my').style.background=P.css(r.pigmentsQ4)
+     if(quiz)$('mineLabel').textContent='내 색 · '+tone(r.pigmentsQ4)
+     if(h.n<8)h.timer=setTimeout(auto,135)
+    }
+    h.timer=setTimeout(auto,350)
+   }
+   btn.onpointermove=e=>{
+    if(hold?.id!==e.pointerId||!penOK(e))return
+    if(hold.n>=8)return
+    if(hold.n&&!hold.drag){
+     const a=btn.getBoundingClientRect()
+     if(e.clientX>=a.left&&e.clientX<=a.right&&e.clientY>=a.top&&e.clientY<=a.bottom)return
+    }
+    if(hold.drag||Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>8){
+     hold.drag=true
+     if(!hold.ghost){
+      hold.ghost=document.createElement('span');hold.ghost.className='pl-nozzle'
+      hold.ghost.innerHTML=tubeArt(i);root.append(hold.ghost)
+     }
+     const box=pool.getBoundingClientRect()
+     Object.assign(hold.ghost.style,{left:e.clientX+'px',top:e.clientY+'px'})
+     if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)return
+     if(!hold.preview&&!hold.n)hold.before=snapshot()
+     const drops=board.extend(i,board.xy(e),Math.min(8-hold.n,Math.floor((1024-r.pigmentsQ4[i])/4)))
+     if(!drops)return
+     hold.preview=true;$('guide').hidden=true
+     $('total').textContent='짜는 중  +'+drops+'방울'
+    }
+   }
+   btn.onpointerup=e=>{
+    if(hold?.id!==e.pointerId)return
+    const rect=pool.getBoundingClientRect()
+    const inside=e.clientX>=rect.left&&e.clientX<rect.right&&e.clientY>=rect.top&&e.clientY<rect.bottom
+    if(hold.preview&&inside){
+     board.extend(i,board.xy(e),Math.min(8-hold.n,Math.floor((1024-r.pigmentsQ4[i])/4)))
+     const n=board.endDrag(true)
+     if(!hold.n){undo.push(hold.before);if(undo.length>12)undo.shift();redo=[]}
+     hold.preview=false;r.pigmentsQ4[i]+=4*n;if(!hold.n)refresh()
+    }else if(!hold.n&&(!hold.drag||inside))add(i,4,hold.drag?board.xy(e):null)
+    stopHolding(!hold.drag||inside);chime()
+   }
+   btn.onlostpointercapture=btn.onpointercancel=e=>{if(hold?.id===e.pointerId)stopHolding()}
+  }
+  if(quiz){
+   on('next',advance);on('first',()=>replace(g.first));on('best',()=>replace(g.bestQ));on('hint',hint)
+   on('reveal',()=>{
+    if(!g.first&&!g.revealed&&!confirm('예시를 보면 이번 문제는 연습으로 바뀌어요. 볼까요?'))return
+    if(!g.first){g.revealed=true;stats.run=0;grade()}
+    $('clue').textContent='예시 · '+str(g.targets[g.i]);persist()
+   })
+   on('toMix',()=>carry())
+  }
+  let paperPaint
+  function paper(){
+   const cv=$('paper'),w=960,h=278
+   if(!paperPaint){
+   const data=new Uint8ClampedArray(w*h*4).fill(255)
+   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    if(i>344&&i<451||i>552&&i<560)data.fill(i<480?174:40,(j*w+i)*4,(j*w+i)*4+3)
+   }
+   paperPaint=new Paint(cv,w,h,data)
+   }
+   paperPaint.rgb.set(paperPaint.raw);paperPaint.z.fill(0);paperPaint.ink.fill(0)
+   if(P.sum(r.pigmentsQ4)){
+    let a
+    for(let i=60;i<905;i+=12){
+     const b={x:i,y:112+42*Math.cos(i*.01)}
+     swatch(b,a,38);a=b
+    }
+   }
+   paperPaint.light()
+  }
+  function swatch(b,a,size,pose){
+   paperPaint.impact({...b,from:a||b,begin:!a,sweep:true,pose,power0:.66,tool:5,nib:'water',recipe:r,color:P.rgb(r.pigmentsQ4),power:.66,r:size*P.params(r).width})
+  }
+  function adjust(...args){
+   const next=P.recipe(...args)
+   if(r.brush.pickup)next.brush.pickup=clone(r.brush.pickup)
+   if(r.brush.split)next.brush.split=true
+   if(r.brush.finite&&next.material==='oil')next.brush.finite=true
+   return next
+  }
+  function materialUI(){
+   const kind=r.medium.kind,water=kind==='water',m=r.medium.amountQ4
+   for(const k of ['water','fluid','gel'])$(k).classList.toggle('sel',k===kind)
+   $('wet').textContent=water?(r.surface==='wet'?'젖은 종이':'마른 종이'):(r.brush.finite?'한 붓 소진':'자동 충전')
+   const sampled=r.brush.pickup,pair=sampled||P.pair(r.pigmentsQ4),dual=pair&&r.brush.split
+   $('split').textContent=sampled?'찍은 두 색':'두 색 결'
+   $('repick').innerHTML=sampled?'<span class="pl-patches">'+sampled.map(color=>'<span style="background:'+hex(color)+'"></span>').join('')+'</span>다시 찍기':'두 점 찍기'
+   $('repick').setAttribute('aria-label',sampled?sampled.map(hex).join(', ')+' 다시 찍기':'물감판에서 두 점 찍기')
+   $('split').disabled=!pair
+   press('split',dual);$('split').classList.toggle('sel',!!dual)
+   $('info').textContent=dual&&sampled?sampled.map(P.label).join(' + ')+' · 직접 찍은 두 색':dual?pair.map(i=>P.names[i]).join(' + ')+' 결로 칠해요.':!water&&r.brush.finite?'붓을 떼고 새로 그으면 다시 채워져요.':'두 색 결은 가장 많이 짠 두 안료를 나란히 묻혀요.'
+   $('medium').textContent=(water?'물':kind==='gel'?'젤':'오일')+' '+m/4+'방울 · '+Math.round(P.params(r).m*100)+'%'
+   $('amount').max=Math.max(64,Math.min(1024,4*P.sum(r.pigmentsQ4)),m);$('amount').value=m
+   $('loadLabel').textContent='붓에 묻히기 '+r.brush.loadPct+'%';$('load').value=r.brush.loadPct
+   $('presets').innerHTML=(water?['진하게','맑게','번지게']:['튜브 그대로','부드럽게','두껍게']).map((v,i)=>tag('preset'+i,v)).join('')
+   for(let i=0;i<3;i++)on('preset'+i,()=>{
+    mark();const q=r.pigmentsQ4
+    r=adjust(q,water?'water':i===2?'gel':'fluid',Math.min(1024,Math.round((P.sum(q)||16)*(water?[.25,1,3]:[0,.25,.5])[i])),(water?[75,60,80]:[65,60,90])[i],water&&i===2,r.name)
+    board.draw();refresh()
+   })
+  }
+  if(!quiz){
+   if(soloFile())$('apply').textContent='그림용 파일 받기'
+   $('name').value=r.name;$('name').oninput=()=>{r.name=$('name').value;persist()}
+   for(const k of ['water','fluid','gel'])on(k,()=>{
+    if(k===r.medium.kind)return
+    mark();memory[r.medium.kind]=[r.medium.amountQ4,r.brush.loadPct,r.surface==='wet']
+    r=adjust(r.pigmentsQ4,k,...memory[k],r.name);board.draw();refresh()
+   })
+   for(const id of ['amount','load']){
+    let started=false
+    $(id).oninput=()=>{if(!started){mark();started=true}
+     if(id==='amount')r.medium.amountQ4=+$(id).value;else r.brush.loadPct=+$(id).value
+     board.draw();refresh()}
+    $(id).onchange=()=>{started=false}
+   }
+   on('wet',()=>{
+    mark()
+    if(r.medium.kind==='water')r.surface=r.surface==='wet'?'dry':'wet'
+    else r.brush.finite=!r.brush.finite
+    refresh()
+   })
+   on('split',()=>{mark();r.brush.split=!r.brush.split;refresh()})
+   on('double',()=>{
+    if(Math.max(...r.pigmentsQ4,r.medium.amountQ4)>512)return say('한 가지당 최대 256방울이에요.')
+    mark();r.pigmentsQ4=r.pigmentsQ4.map(n=>n*2);r.medium.amountQ4*=2;board.reconcile();board.draw();refresh()
+   })
+   const cv=$('paper')
+   let last,testInput,testId
+   function trace(e){
+    const box=cv.getBoundingClientRect(),b={x:cv.width*(e.clientX-box.left)/box.width,y:cv.height*(e.clientY-box.top)/box.height}
+    if(last)PenInput.update(testInput,e)
+    swatch(b,last,22,r.brush.split?PenInput.orientation(testInput):undefined);last=b;paperPaint.light()
+   }
+   cv.onpointerdown=e=>{if(testId==null&&penOK(e)&&P.sum(r.pigmentsQ4)){testId=e.pointerId;testInput=PenInput.begin(e);cv.setPointerCapture(e.pointerId);last=null;trace(e)}}
+   cv.onpointermove=e=>{if(testId===e.pointerId&&cv.hasPointerCapture(e.pointerId))trace(e)}
+   cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=e=>{if(testId===e.pointerId){testId=null;last=testInput=null;paperPaint.endSweep()}}
+   on('wipe',()=>{paperPaint.rgb.set(paperPaint.raw);paperPaint.z.fill(0);paperPaint.ink.fill(0);paperPaint.light()});on('simple',()=>host.simple())
+   on('save',()=>bank([r]));on('import',()=>$('file').click());on('export',()=>send(r))
+   on('plain',async()=>{
+    if(host)return host.apply(clone(r),false)
+    try{await navigator.clipboard.writeText(P.css(r.pigmentsQ4));say('기본색을 복사했어요.')}catch{prompt('색상 코드',P.css(r.pigmentsQ4))}
+   })
+   on('apply',()=>{
+    if(host)return host.apply(clone(r),true)
+    if(soloFile()){send(r);say('작업실의 색 섞기에서 물감 파일을 불러오세요.');return}
+    const v=clone(r);v.name=''
+    location.href='../#paint='+encodeURIComponent(JSON.stringify(v))
+   })
+  }
+  refresh()
+ }
+
+ function soloFile(){return !host&&(location.protocol==='file:'||!window.impastoParent)}
+ function send(rec){
+  const a=document.createElement('a');a.download='Impasto-'+(rec.name||tone(rec.pigmentsQ4))+'.impastopaint'
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(rec)],{type:'application/json'}))
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ }
+ async function saveShelf(next){
+  if(next.length>120){say('내 물감은 120개까지 담을 수 있어요.');return false}
+  try{
+   if(host)await host.write(next)
+   else localStorage.setItem('impasto16-shelf',JSON.stringify(next))
+   shelf=next;return true
+  }catch{say('저장하지 못했어요. 파일 받기로 따로 보관해 주세요.');return false}
+ }
+ async function bank(list){
+  const next=shelf.slice()
+  for(const rec of list){
+   const v=clone(rec)
+   if(!P.valid(v))continue
+   v.name=v.name.trim()||recipeTitle(v)+' '+which(v)
+   if(!next.some(x=>JSON.stringify(v)===JSON.stringify(x)))next.unshift(v)
+  }
+  if(next.length===shelf.length)return say('새로 담을 배합이 없어요.')
+  if(await saveShelf(next))say('내 물감에 담았어요.')
+ }
+ function showShelf(offset=0){
+  const used=host?host.used():[],list=shelf.concat(used)
+  offset=Math.min(offset,Math.max(0,Math.floor((list.length-1)/2)*2))
+  const batch=list.slice(offset,offset+2)
+  shell('shelf','<div class="pl-final"><div class="pl-top"><h1>내 물감</h1>'+group([tag('import','파일 불러오기'),tag('new','새 물감','go')])+'</div>'+
+   (!list.length?'<p>시작할 준비가 됐어요. 마음에 드는 배합을 만들고 저장해 보세요.</p>':'')+
+   '<div class="pl-cards">'+batch.map((v,j)=>{const i=offset+j;return '<div>'+tag('open'+i,'<canvas width="620" height="184" id="pl-sample'+i+'"></canvas><strong>'+(i>=shelf.length?'작품 속 · ':'')+name(v.name||recipeTitle(v))+'</strong><small>'+recipeTitle(v)+' · '+str(v.pigmentsQ4)+'</small><small>'+which(v)+' '+v.medium.amountQ4/4+'방울 · 붓 '+v.brush.loadPct+'%</small>')+group([tag('file'+i,'받기'),i<shelf.length?tag('del'+i,'삭제'):tag('keep'+i,'저장'),host?tag('use'+i,'바로 쓰기'):''])+'</div>'}).join('')+'</div>'+(list.length>2?group([tag('prev','← 이전'),'<span>'+(offset/2+1)+' / '+Math.ceil(list.length/2)+'</span>',tag('more','다음 →')]):'')+'</div>')
+  if(list.length>2){
+   $('prev').disabled=!offset;$('more').disabled=offset+2>=list.length
+   on('prev',()=>showShelf(offset-2));on('more',()=>showShelf(offset+2))
+  }
+  batch.forEach((v,j)=>{
+   const i=offset+j
+   const sheet=new Paint($('sample'+i),620,184,new Uint8ClampedArray(620*184*4).fill(255));sheet.rgb.fill(255)
+   sheet.impact({tool:5,nib:'water',recipe:v,color:P.rgb(v.pigmentsQ4),x:552,y:86,from:{x:68,y:100},begin:true,power:.7,r:42*P.params(v).width});sheet.light()
+   on('open'+i,()=>mix(v));on('file'+i,()=>send(v));on('use'+i,()=>host.apply(clone(v),true))
+   on('del'+i,async()=>{if(confirm('이 카드를 삭제할까요? 그림에 쓴 물감은 남아요.')&&await saveShelf(shelf.filter((_,j)=>i!==j)))showShelf(offset)})
+   on('keep'+i,async()=>{await bank([v]);showShelf()})
+  })
+  on('import',()=>$('file').click());on('new',()=>mix(empty()))
+ }
+ root.onkeydown=e=>{
+  if(e.target?.type==='text'||$('popup')?.open||hand||hold||e.altKey)return
+  if($('pickBar')&&!$('pickBar').hidden){
+   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();$('pickCancel').click()}
+   return
+  }
+  let id
+  if(e.ctrlKey||e.metaKey){if(e.key.toLowerCase()==='z')id=e.shiftKey?'redo':'undo'}
+  else if(page==='game'||page==='mix'){
+   const ids=page==='game'?P.levels[game.level][0]:[0,1,2,3,4,5,6,7]
+   if(/^[1-8]$/.test(e.key)&&ids[+e.key-1]!==undefined)id='t'+ids[+e.key-1]
+   if(e.key.toLowerCase()==='h')id='hint'
+  }
+  if(id&&$(id)){e.preventDefault();e.stopPropagation();if(!e.repeat)$(id).click()}
+ }
+ const release=()=>{stopHolding();if(hand)$('pool').onpointercancel({pointerId:hand.id});board?.stop()}
+ const invisible=()=>{if(document.hidden){release();rememberSurface()}}
+ document.addEventListener?.('visibilitychange',invisible)
+ window.addEventListener('orientationchange',release)
+ window.addEventListener('blur',release)
+ return {open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host&&P.valid(rec)){
+    mix(rec);fromRail=true;$('pick').onclick();$('pickDone').textContent='붓에 묻혀 그리기'
+   }else if(next==='mix')mix(rec);else if(next==='shelf')showShelf();else home()},
+  destroy(){stop();document.removeEventListener?.('visibilitychange',invisible);window.removeEventListener('orientationchange',release);window.removeEventListener('blur',release);root.onkeydown=null;ac?.close().catch(()=>{});root.replaceChildren()}}
+}
+
+;
+'use strict'
+const PaintBridge=(()=>{
+ let lab,el,items=[],reading=false
+ // A single workbench follows the user between the canvas, mixer and quiz.
+ // Only its last wet surface goes into device preferences. Saved cards and
+ // portable projects still use the compact pigment and brush format.
+ const wetKey='paint-wet-v1'
+ let wet,wetRead,writeQueue=Promise.resolve(),warned=false
+ const sameMix=(a,b)=>a&&b&&a.pigmentsQ4.every((n,i)=>n===b.pigmentsQ4[i])
+ function validWet(v){
+  if(!v||!Pigment.valid(v.recipe)||!Number.isSafeInteger(v.field?.seq)||v.field.seq<0)return false
+  const q=v.recipe.pigmentsQ4,parts=v.field.parts
+  if(!Array.isArray(parts)||parts.length!==q.filter(Boolean).length)return false
+  const used=new Set()
+  for(const part of parts){
+   if(!Array.isArray(part)||part.length!==2)return false
+   const [i,a]=part
+   if(!Number.isInteger(i)||!q[i]||used.has(i)||!(a instanceof Float32Array)||![224*126,352*198].includes(a.length)||a.length!==parts[0][1].length)return false
+   used.add(i)
+   if(!a.every(x=>Number.isFinite(x)&&x>=0))return false
+  }
+  return true
+ }
+ async function loadWet(){
+  if(wet!==undefined)return
+  wetRead??=transaction(false,s=>s.get(wetKey)).then(v=>{if(wet===undefined)wet=validWet(v)?v:null}).catch(()=>{})
+  await wetRead
+ }
+ function remember(recipe,field){
+  const value=Pigment.valid(recipe)?{recipe,field}:null
+  wet=value
+  if(!db)return
+  writeQueue=writeQueue.then(async()=>{
+   if(wet!==value)return
+   await Journal.preferences(s=>value?s.put(value,wetKey):s.delete(wetKey))
+  }).catch(()=>{
+   if(!warned){warned=true;note('물감판은 이번에만 유지돼요. 중요한 배합은 파일로 저장해 주세요.',3600)}
+  })
+ }
+ function fieldFor(recipe){return sameMix(wet?.recipe,recipe)?wet.field:null}
+ function paintName(rec){
+  return Pigment.pairLabels(rec)?.join(' + ')||Pigment.label(Pigment.rgb(rec.pigmentsQ4))
+ }
+ function previewInk(rec){
+  const pair=rec.brush.split&&(rec.brush.pickup||Pigment.pair(rec.pigmentsQ4)?.map(i=>Pigment.rgb(Pigment.one(i))))
+  return pair?'linear-gradient(120deg,rgb('+pair[0]+') 49%,rgb('+pair[1]+') 51%)':Pigment.css(rec.pigmentsQ4)
+ }
+ function current(){
+  if(wet?.recipe)return wet.recipe
+  try{const draft=JSON.parse(localStorage.getItem('impasto16-draft'));if(Pigment.valid(draft))return draft}catch{}
+  return loadedPaint||null
+ }
+ async function tray(){
+  if(reading||lab||!doc||switching)return
+  reading=true;finish();cancel();drawer(false)
+  try{
+   await loadWet()
+   let saved=[]
+   try{saved=await read()}catch{}
+   const rec=current()
+   const recent=[],seen=new Set(rec?[JSON.stringify(rec)]:[])
+   for(const v of [loadedPaint,...saved,...used()]){
+    if(!v||!Pigment.valid(v))continue
+    const key=JSON.stringify(v)
+    if(!seen.has(key)){recent.push(v);seen.add(key)}
+    if(recent.length>=5)break
+   }
+   modal('내 물감판','<div id="wetTray">'+
+    (rec?'<button id="wetOpen" aria-label="물감판에서 두 점 찍기"><canvas id="wetThumb"></canvas></button>'+
+     '<div class="wetCaption"><span id="wetChip"></span><div><strong id="wetTitle"></strong><small id="wetMedium"></small></div></div>'+
+     '<div class="wetRow"><button id="wetPick">두 점 찍기</button><button id="wetUse" class="primary">바로 칠하기</button></div>':
+     '<div class="wetEmpty"><span aria-hidden="true">🎨</span>물감을 짜고 색을 섞어 보세요.<br>다시 열면 섞던 모습이 남아 있어요.</div>')+
+    (recent.length?'<div class="wetRecent">'+recent.map((v,i)=>'<button id="wetRecent'+i+'"><span></span><small></small></button>').join('')+'</div>':'')+
+    '<div class="wetRow"><button id="wetMix"'+(rec?'':' class="primary"')+'>색 섞기</button><button id="wetShelf">내 물감</button></div></div>')
+   function use(v){dialog.close();apply(structuredClone(v),true)}
+   if(rec){
+    $('wetTitle').textContent=paintName(rec)
+    $('wetChip').style.background=previewInk(rec)
+    $('wetMedium').textContent=({water:'수채화',gel:'유화 젤',fluid:'유화'})[rec.medium.kind]+' · '+rec.medium.amountQ4/4+'방울 · 붓 '+rec.brush.loadPct+'%'
+    const small=pigmentBoard($('wetThumb'),()=>rec,2),field=fieldFor(rec)
+    if(field)small.restore(field)
+    else if(Pigment.pair(rec.pigmentsQ4))small.layOut()
+    else small.even()
+    small.destroy()
+    on('wetOpen',()=>open('pickup',rec));on('wetPick',()=>open('pickup',rec));on('wetUse',()=>use(rec))
+   }
+   for(const [i,v] of recent.entries()){
+    const btn=$('wetRecent'+i),title=paintName(v)
+    btn.title=(v.name?v.name+' · ':'')+title
+    btn.setAttribute('aria-label',btn.title+' 바로 칠하기')
+    btn.querySelector('span').style.background=previewInk(v)
+    btn.querySelector('small').textContent=title
+    btn.onclick=()=>use(v)
+   }
+   on('wetMix',()=>open('mix',rec));on('wetShelf',()=>open('shelf'))
+  }finally{reading=false}
+ }
+
+ async function read(){
+  const v=await transaction(false,s=>s.get('paint-shelf-v1'))
+  if(v!==undefined&&(!Array.isArray(v)||v.length>120||!v.every(Pigment.valid)))throw Error('물감 목록 오류')
+  return v||[]
+ }
+ function close(){
+  lab?.destroy();lab=null
+  if(el?.open)el.close()
+  el?.remove();el=null
+ }
+ function used(){
+  const out=new Map()
+  for(const group of historyList){
+   const v=group[0]?.recipe
+   if(v)out.set(JSON.stringify(v),v)
+  }
+  return Array.from(out.values()).reverse()
+ }
+ function apply(r,full){
+  if(!Pigment.valid(r))return
+  close()
+  if(!canMark())return
+  original(false);drawer(false)
+  if(full){
+   selectTool(5)
+   nibSizes[activeNib]=settings[5][0]
+   activeNib='water';settings[5][0]=nibSizes.water
+   selectTool(5)
+  }else if(tool===4||magic==='rainbow'||magic==='starshower')selectTool(5)
+  setColor(Pigment.css(r.pigmentsQ4))
+  if(full){
+   loadedPaint=r;selectTool(5)
+   $('tool5').querySelector('span').textContent=penName()+' ⌄'
+  }
+  updateSize();syncInk();save()
+  note(full?paintName(r)+' · '+penName()+' · 붓 '+r.brush.loadPct+'%':Pigment.label(Pigment.rgb(r.pigmentsQ4))+' 색으로 그려요')
+ }
+ async function open(tab,rec){
+  if(reading||lab||!doc)return
+  if(dialog.open)dialog.close()
+  drawer(false);finish();reading=true
+  await loadWet()
+  let ok=true
+  try{items=await read()}catch{ok=false;items=[]}finally{reading=false}
+  el=document.createElement('dialog');el.id='paintLab';el.setAttribute('aria-label','Impasto 물감실')
+  document.body.append(el);el.oncancel=e=>{e.preventDefault();close()}
+  lab=paintLab(el,{apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
+   sound:()=>fx.enabled?fx.level/100:0,
+   simple(){close();mixer()},
+   async write(list){
+    if(!ok)throw Error()
+    await Journal.preferences(s=>s.put(list,'paint-shelf-v1'));items=list
+   }})
+  lab.open(tab,rec||undefined);el.showModal()
+ }
+ function receive(){
+  if(!location.hash.startsWith('#paint='))return
+  try{
+   if(location.hash.length>16384)throw Error()
+   const rec=JSON.parse(decodeURIComponent(location.hash.slice(7)))
+   if(!Pigment.valid(rec))throw Error()
+   history.replaceState(null,'',location.pathname+location.search)
+   open('mix',rec)
+  }catch{note('이 배합은 불러올 수 없어요.')}
+ }
+ return {open,read,receive,tray}
 })()

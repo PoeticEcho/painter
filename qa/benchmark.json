@@ -1,0 +1,306 @@
+{
+  "v15.1": [
+    [
+      {
+        "id": 4,
+        "size": 480,
+        "layer": 0,
+        "medianTotalMs": 76.26,
+        "medianWorstFrameMs": 5.3,
+        "overBudget": 0,
+        "pixels": 2995244,
+        "marks": 121,
+        "p95Ms": 2.33,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 0,
+        "medianTotalMs": 109.54,
+        "medianWorstFrameMs": 11.17,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 2.72,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 1,
+        "medianTotalMs": 165.77,
+        "medianWorstFrameMs": 12.9,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 4.48,
+        "over50ms": 0
+      },
+      {
+        "id": 5,
+        "size": 26,
+        "layer": 1,
+        "medianTotalMs": 15.55,
+        "medianWorstFrameMs": 2.4,
+        "overBudget": 0,
+        "pixels": 161013,
+        "marks": 120,
+        "p95Ms": 0.42,
+        "over50ms": 0
+      }
+    ],
+    [
+      {
+        "id": 4,
+        "size": 480,
+        "layer": 0,
+        "medianTotalMs": 67.83,
+        "medianWorstFrameMs": 4.15,
+        "overBudget": 0,
+        "pixels": 2995244,
+        "marks": 121,
+        "p95Ms": 1.63,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 0,
+        "medianTotalMs": 106.03,
+        "medianWorstFrameMs": 8.64,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 2.61,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 1,
+        "medianTotalMs": 184.2,
+        "medianWorstFrameMs": 14.45,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 4.69,
+        "over50ms": 0
+      },
+      {
+        "id": 5,
+        "size": 26,
+        "layer": 1,
+        "medianTotalMs": 32.38,
+        "medianWorstFrameMs": 4.46,
+        "overBudget": 0,
+        "pixels": 161013,
+        "marks": 120,
+        "p95Ms": 2.17,
+        "over50ms": 0
+      }
+    ],
+    [
+      {
+        "id": 4,
+        "size": 480,
+        "layer": 0,
+        "medianTotalMs": 70.2,
+        "medianWorstFrameMs": 5.03,
+        "overBudget": 0,
+        "pixels": 2995244,
+        "marks": 121,
+        "p95Ms": 2.15,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 0,
+        "medianTotalMs": 97.27,
+        "medianWorstFrameMs": 8.11,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 2.63,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 1,
+        "medianTotalMs": 178.33,
+        "medianWorstFrameMs": 16.62,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 4.43,
+        "over50ms": 0
+      },
+      {
+        "id": 5,
+        "size": 26,
+        "layer": 1,
+        "medianTotalMs": 13.78,
+        "medianWorstFrameMs": 1.18,
+        "overBudget": 0,
+        "pixels": 161013,
+        "marks": 120,
+        "p95Ms": 0.44,
+        "over50ms": 0
+      }
+    ]
+  ],
+  "v15.2": [
+    [
+      {
+        "id": 4,
+        "size": 480,
+        "layer": 0,
+        "medianTotalMs": 56.77,
+        "medianWorstFrameMs": 3.84,
+        "overBudget": 0,
+        "pixels": 2995244,
+        "marks": 121,
+        "p95Ms": 1.71,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 0,
+        "medianTotalMs": 88.04,
+        "medianWorstFrameMs": 8.31,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 2.37,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 1,
+        "medianTotalMs": 147.65,
+        "medianWorstFrameMs": 16.15,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 3.57,
+        "over50ms": 0
+      },
+      {
+        "id": 5,
+        "size": 26,
+        "layer": 1,
+        "medianTotalMs": 14.65,
+        "medianWorstFrameMs": 2.39,
+        "overBudget": 0,
+        "pixels": 161013,
+        "marks": 120,
+        "p95Ms": 0.44,
+        "over50ms": 0
+      }
+    ],
+    [
+      {
+        "id": 4,
+        "size": 480,
+        "layer": 0,
+        "medianTotalMs": 68.15,
+        "medianWorstFrameMs": 9.68,
+        "overBudget": 0,
+        "pixels": 2995244,
+        "marks": 121,
+        "p95Ms": 2.04,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 0,
+        "medianTotalMs": 131.6,
+        "medianWorstFrameMs": 12.35,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 3.87,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 1,
+        "medianTotalMs": 162.64,
+        "medianWorstFrameMs": 13.45,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 4.5,
+        "over50ms": 0
+      },
+      {
+        "id": 5,
+        "size": 26,
+        "layer": 1,
+        "medianTotalMs": 15.31,
+        "medianWorstFrameMs": 2.08,
+        "overBudget": 0,
+        "pixels": 161013,
+        "marks": 120,
+        "p95Ms": 0.54,
+        "over50ms": 0
+      }
+    ],
+    [
+      {
+        "id": 4,
+        "size": 480,
+        "layer": 0,
+        "medianTotalMs": 63.76,
+        "medianWorstFrameMs": 4.52,
+        "overBudget": 0,
+        "pixels": 2995244,
+        "marks": 121,
+        "p95Ms": 2.23,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 0,
+        "medianTotalMs": 88.45,
+        "medianWorstFrameMs": 6.92,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 2.45,
+        "over50ms": 0
+      },
+      {
+        "id": 4,
+        "size": 800,
+        "layer": 1,
+        "medianTotalMs": 149.69,
+        "medianWorstFrameMs": 12.47,
+        "overBudget": 0,
+        "pixels": 4836233,
+        "marks": 121,
+        "p95Ms": 4.36,
+        "over50ms": 0
+      },
+      {
+        "id": 5,
+        "size": 26,
+        "layer": 1,
+        "medianTotalMs": 12.76,
+        "medianWorstFrameMs": 1.05,
+        "overBudget": 0,
+        "pixels": 161013,
+        "marks": 120,
+        "p95Ms": 0.41,
+        "over50ms": 0
+      }
+    ]
+  ]
+}

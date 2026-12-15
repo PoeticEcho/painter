@@ -9,16 +9,16 @@
 <meta property="og:url" content="https://kidpainter.vercel.app/">
 <meta property="og:image" content="https://kidpainter.vercel.app/assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Impasto 물감 작업실과 파스텔 물감으로 표현한 토끼"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://kidpainter.vercel.app/assets/og.png">
-<link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="stylesheet" href="room144.css"></head>
+<link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="stylesheet" href="room15.css"></head>
 <body>
 <header>
 <div class="brand"><img src="logo.svg" alt="">Impasto</div>
 <i></i><button id="project" title="그림 이름 바꾸기"><span id="title">나의 그림</span><b data-i="down"></b></button>
 <div class="center"><button data-i="undo" title="실행 취소" id="undo"></button><button data-i="redo" title="다시 실행" id="redo"></button><i></i><button data-i="grid" title="격자 보기" id="grid"></button><button data-i="compare" title="원본 비교" id="compare"></button><button id="textBtn" aria-label="글씨" title="글씨"><b>T</b><span>글씨</span></button><button id="layerBtn" data-i="layers" title="레이어"><span id="sheetName">그림</span></button><button id="speaker" title="효과음 끄기" aria-pressed="true" aria-label="효과음"></button></div>
-<div class="right"><button id="play" data-i="hub" title="도구함" aria-haspopup="dialog"><span>도구함</span></button><button id="album" data-i="album" title="내 그림">내 그림</button><button id="open" data-i="photo" title="새 작품">새 작품</button><button id="saveWork" title="작품 저장" data-i="save">저장</button><button class="primary" id="share" title="공유" data-i="share">공유</button></div>
+<div class="right"><button id="play" data-i="hub" title="도구함" aria-haspopup="dialog"><span>도구함</span></button><button id="album" data-i="album" title="내 그림">내 그림</button><button id="open" data-i="photo" title="새 작품">새 작품</button><button id="saveWork" title="작품 저장" data-i="save"><span>저장<small id="draftState" hidden></small></span></button><button class="primary" id="share" title="공유" data-i="share">공유</button></div>
 </header><button id="saveAlert" hidden>자동 저장이 멈췄어요 · 작품 파일로 저장하기</button>
 <main>
-<div id="stage"><div id="sizeHint" hidden><div id="sizeRing"></div><output id="sizeValue"></output></div><div id="frame"><canvas id="art"></canvas><img id="signatureLayer" hidden alt=""><canvas id="guide"></canvas><div id="mesh"></div><div id="axis"></div><svg id="shapeGuide" hidden preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round"/></svg><div id="cursor"></div></div></div>
+<div id="stage" role="region" aria-label="그림 캔버스"><div id="sizeHint" hidden><div id="sizeRing"></div><output id="sizeValue"></output></div><div id="frame"><canvas id="art"></canvas><img id="signatureLayer" hidden alt=""><canvas id="guide"></canvas><div id="mesh"></div><div id="axis"></div><svg id="shapeGuide" hidden preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round"/></svg><div id="cursor"></div></div></div>
 <footer>
 <div id="inkGroup"><button id="inkButton" title="색 고르기"><span class="inkDot"></span></button><button id="sizeButton" title="크기와 최대 크기 조절"><strong id="currentTool">펜</strong><small id="currentSize"></small></button></div>
 <div id="dock"><nav id="families"><button id="writeTab" data-i="penTip">그리기</button><button id="impactTab" data-i="mallet">물감 놀이</button></nav>
@@ -29,17 +29,27 @@
 <aside class="panel">
 <div class="row previewInk"><button id="sampleInk"><span class="inkDot"></span><span id="inkName">사진 색</span></button><button id="fold" data-i="x" title="접기"></button></div>
 <nav class="seg tabbar" aria-label="도구 패널"><button id="settingTab" class="active">설정</button><button id="colorTab">컬러</button></nav><section id="settings"><div class="row"><h2 id="toolTitle">원형 망치</h2><button id="reset" data-i="reset" title="도구 설정 복원"></button></div>
-<div id="ranges"></div><button id="editSize">최대 크기 조절</button><p id="bucketHelp" hidden>색을 고르고 닫힌 선 안을 한 번 톡 눌러요.</p><button id="penMenu">붓 종류 고르기</button></section>
+<div id="ranges"></div><button id="editSize">최대 크기 조절</button><div id="bucketSettings" hidden>
+ <h3>경계를 찾을 층</h3>
+ <div role="group" aria-label="경계를 찾을 층"><button id="fill-sample0">보이는 층</button><button id="fill-sample1">현재 층</button></div>
+ <h3>틈새 보정 <small>px</small></h3>
+ <div role="group" aria-label="틈새 보정 픽셀"><button id="fill-gap0">끔</button><button id="fill-gap1">1</button><button id="fill-gap2">2</button><button id="fill-gap3">3</button></div>
+ <h3>색상 허용 오차</h3>
+ <div role="group" aria-label="색상 허용 오차"><button id="fill-level0">낮음</button><button id="fill-level1">보통</button><button id="fill-level2">높음</button></div>
+ <div class="row"><label for="fillPreview">범위 미리보기</label><button role="switch" id="fillPreview">켬</button></div>
+ </div><p id="bucketHelp" hidden>선 안쪽을 톡 눌러요. 선택한 층에만 칠해요. 넓은 범위는 항상 먼저 보여 줘요.</p><button id="penMenu">붓 종류 고르기</button></section>
 <section id="colors"><h3>물감 색상</h3>
 <div class="seg"><button id="auto" class="active">사진 색</button><button id="fixed">직접 선택</button></div>
-<div class="inkActions"><button id="dropper" data-i="dropper">색 추출</button><button id="vary" data-i="spark">살짝 바꾸기</button></div><button hidden id="oldInk"><span id="oldDot"></span>이전 색으로</button><div id="ideaPalette" hidden></div><div id="palette"></div><div id="recentPalette" hidden></div><section id="myPalette"><button id="pinColor">내 색에 담기</button><div id="pins"></div></section><button id="blend" data-i="blend">색 섞기</button><label class="customInk">사용자 색<input type="color" id="customInk" value="#263247"></label>
+<div class="inkActions"><button id="paintShelf">내 물감</button><button id="activePaint" hidden>다시 섞기</button></div><div class="inkActions"><button id="dropper" data-i="dropper">색 추출</button><button id="vary" data-i="spark">살짝 바꾸기</button></div><button hidden id="oldInk"><span id="oldDot"></span>이전 색으로</button><div id="ideaPalette" hidden></div><div id="palette"></div><div id="recentPalette" hidden></div><section id="myPalette"><button id="pinColor">내 색에 담기</button><div id="pins"></div></section><button id="blend" data-i="blend">색 섞기</button><div class="inkActions"><button id="quizInk">색깔 퀴즈</button><button id="quickBlend">간편 혼합</button></div><label class="customInk">사용자 색<input type="color" id="customInk" value="#263247"></label>
 
 </section>
 <section id="source"><button class="row" id="sourceBtn"><img id="thumb" src="rabbit.webp" alt=""><span>원본 사진<small id="cells"></small></span><b data-i="next"></b></button>
 <button class="row" id="baseBtn"><em id="swatch"></em>배경<b data-i="next"></b></button></section>
 </aside>
 <div id="rail">
-<button id="tune" title="색상과 도구 설정" aria-label="색상과 도구 설정" aria-expanded="false"><span class="inkDot"></span></button>
+<button id="tune" title="색상과 도구 설정" aria-label="색상과 도구 설정" aria-expanded="false"><span class="inkDot"></span><small id="railInk"></small></button>
+<button id="paletteRail" aria-label="내 물감판 열기" aria-haspopup="dialog" title="내 물감판"><span aria-hidden="true">🎨</span><small>물감판</small></button>
+<button id="resumeTool" hidden><span id="resumeGlyph"></span><span id="resumeName"></span></button>
 <button id="roseGear" hidden title="만다라 설정" aria-haspopup="dialog">
 <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M20 2h8l1 5 4 1.7 4.5-2.7 5.5 5.5-2.7 4.5 1.7 4 4 1v7l-4.5 1-1.7 4 2.7 4.5-5.5 5.5-4.5-2.7-4 1.7-1 4h-7l-1-4-4-1.7-4.5 2.7-5.5-5.5 2.7-4.5-1.7-4L2 28v-7l4.5-1 1.7-4-2.7-4.5L11 6l4.5 2.7 4-1.7Z"/></svg>
 <span id="gearCount"></span></button>
@@ -47,15 +57,22 @@
 <b data-i="plus"></b><div id="track"><div id="level"></div><span></span></div><b data-i="minus"></b>
 <output id="quickOut"></output>
 </div>
+<div id="modeKeys" role="group" aria-label="입력 모드">
+<button id="handQuick" aria-pressed="false" title="손 모드 · 한 손가락으로 이동" aria-label="손 모드"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 12V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v8c0 5-2 8-7 8-3 0-5-2-7-5l-3-5c-1-2 1-3 3-1l2 2Z"/></svg></button>
+<button id="unlockTouch" aria-pressed="false" title="펜 전용" aria-label="펜 전용" data-i="penTip"></button>
+</div>
 <button id="ideaHint" data-i="bulb" hidden title="그림 힌트 보기"></button><button id="help" title="사용법" data-i="help"></button>
 </div>
 <div id="note" role="status"></div>
 </main>
-<dialog id="dialog" class="panel"><div class="row"><button id="backHub" data-i="next" title="도구함으로 돌아가기" hidden></button><h2 id="heading"></h2><button data-i="x" id="close" title="닫기"></button></div><div id="content"></div></dialog>
+<dialog aria-labelledby="heading" id="dialog" class="panel"><div class="row"><button id="backHub" data-i="next" title="도구함으로 돌아가기" hidden></button><h2 id="heading"></h2><button data-i="x" id="close" title="닫기"></button></div><div id="content"></div></dialog>
+<dialog id="fillDialog" aria-labelledby="fillMessage" aria-describedby="fillTarget">
+ <div><div role="status"><strong id="fillMessage"></strong><small id="fillTarget"></small></div>
+ <button id="fillCancel" autofocus>취소</button><button id="fillApply" class="primary" hidden disabled>채우기</button></div></dialog>
 <input hidden type="file" id="testFile"><input hidden id="boxFile" type="file"><input hidden id="brushFile" type="file" multiple><input hidden id="workFile" type="file"><input hidden id="file" type="file" accept="image/jpeg,image/png"><input hidden id="outlineFile" type="file" accept="image/jpeg,image/png"><input id="picker" type="color" hidden value="#f98465">
 <div id="startup" style="position:fixed;inset:0;background:#202126;color:white;z-index:50;text-align:center;padding:31vh 18px 0">
  <img width="62" height="62" src="logo.svg" alt="">
  <h2>Impasto</h2><p id="bootStatus" role="status">물감 작업실을 열고 있어요…</p>
- <form id="retryBoot" method="get"><input type="hidden" name="retry" value="142"><button type="submit">다시 열기</button>
+ <form id="retryBoot" method="get"><input type="hidden" name="retry" value="150"><button type="submit">다시 열기</button>
  <p>계속 멈추면 다른 작업실 창을 닫고 다시 열어 주세요.<br>저장한 그림을 지우지 마세요.</p></form></div>
-<script src="room144.js"></script></body></html>
+<script src="room15.js"></script></body></html>

@@ -96,14 +96,15 @@ const StudioFiles=(()=>{
    check(total<=maxPlain,'작품이 너무 커요. 새 종이에 이어 그려 주세요.')
   }
   await append({doc,desk,version,done:actions.length,redo:future.length},52*MB)
-  let rows=[],weight=0
+  let rows=[],weight=0,regionBytes=0
   for(const stack of [actions,future])for(const group of stack){
    // Split even a continuous long gesture without changing undo boundaries.
    for(let i=0;i<group.length;i+=4096){
     const slice=group.slice(i,i+4096)
     rows.push([i>0,pack(slice)])
     weight+=slice.length;count+=slice.length
-    if(weight>=4096){await append(rows,16*MB);rows=[];weight=0;progress(count)}
+    regionBytes+=slice[0].region?.data.length||0
+    if(weight>=4096||regionBytes>=4*MB){await append(rows,16*MB);rows=[];weight=regionBytes=0;progress(count)}
    }
   }
   if(rows.length)await append(rows,16*MB)
@@ -137,16 +138,17 @@ const StudioFiles=(()=>{
   check(lists.length===done+redo)
   return checkProject({format:'Impasto',version,doc,actions:lists.slice(0,done),desk:{...desk,future:lists.slice(done)}})
  }
- async function bundle(entries,tips,colors,volume=1){
+ async function bundle(entries,tips,colors,volume=1,paints=[]){
   const index=entries.map(({file,title,src})=>({title,src,n:file.size}))
-  const meta=await frame({index,tips,colors,volume},20*MB)
-  const b=new Blob([box,meta.part,...entries.map(e=>e.file)],{type:'application/octet-stream'})
+  const meta=await frame({index,tips,colors,volume,paints},20*MB)
+  const b=new Blob([paints.length?'IMPBOX2\n':box,meta.part,...entries.map(e=>e.file)],{type:'application/octet-stream'})
   check(b.size<=maxBox,'이 묶음은 너무 커요. 그림을 나눠 담아 주세요.')
   return b
  }
  async function inspect(b,progress=()=>{},verify){
-  check(b.size<=maxBox&&await tag(b)===box,'Impasto 전체 백업 파일을 선택해 주세요.')
-  const r=reader(b,20*MB),{index,tips,colors,volume}=await r.read(20*MB)
+  check(b.size<=maxBox&&[box,'IMPBOX2\n'].includes(await tag(b)),'Impasto 전체 백업 파일을 선택해 주세요.')
+  const r=reader(b,20*MB),{index,tips,colors,volume,paints=[]}=await r.read(20*MB)
+  check(Array.isArray(paints)&&paints.length<=120&&paints.every(r=>Pigment.valid(r)))
   check(Array.isArray(index)&&index.length<=120&&Number.isSafeInteger(volume)&&volume>0)
   check(Array.isArray(tips)&&tips.length<=48&&tips.every(BrushIO.valid))
   check(Array.isArray(colors)&&colors.length<=12&&colors.every(c=>/^#[a-f0-9]{6}$/i.test(c)))
@@ -161,7 +163,7 @@ const StudioFiles=(()=>{
    entries.push({file,title:obj.doc.title,src:item.src})
   }
   check(r.done())
-  return {entries,tips,colors,volume}
+  return {entries,tips,colors,volume,paints}
  }
  return {maxOps,maxFile,maxBox,encode,decode,pack,unpack,bundle,inspect,tag,box,check}
 })()

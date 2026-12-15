@@ -1,5 +1,5 @@
 'use strict'
-// v5 containers wrap a validated v1–v4, v6, v7 or v8 document. User brush tips require schema v4.
+// v5 containers wrap a validated v1–v4, v6, v7, v8, v9 or v10 document. User brush tips require schema v4.
 // Local album identities are not portable. Each import gets its own entry.
 const projectOpLimit=600000
 // Read dimensions before handing untrusted image bytes to the browser decoder.
@@ -40,7 +40,7 @@ function deskState(){
  const toys={kind:stamp||special?magic:'',stampSize:stamp?settings[5][0]:stampSize,stampTint,stampTrail,lastStamp,
   sizes:{...wonderSizes,...(special?{[magic]:settings[5][0]}:{})}}
  if(stamp||special)sizes[5][0]=penSize
- return {...(activeNib==='custom'?{selectedTip}:{}),sizeLimits:{...sizeLimits},toys,activeNib,nibSizes:{...nibSizes,[activeNib]:sizes[5][0]},settings:sizes,tool,color,family,lastImpact,future}
+ return {...(typeof loadedPaint!=="undefined"&&loadedPaint?{paintRecipe:loadedPaint}:{}),...(isShape()?{shape:{kind:magic,regular,solid}}:{}),...(activeNib==='custom'?{selectedTip}:{}),sizeLimits:{...sizeLimits},toys,activeNib,nibSizes:{...nibSizes,[activeNib]:sizes[5][0]},settings:sizes,tool,color,family,lastImpact,future}
 }
 function restoreDesk(state){
  sizeLimits={...state.sizeLimits}
@@ -55,11 +55,16 @@ function restoreDesk(state){
   $('stampTool').innerHTML=stickerSVG(lastStamp)+'도장'
   if(t.kind)activate(t.kind,true)
  }
+ if(state.shape){
+  regular=state.shape.regular;solid=state.shape.solid;activate(state.shape.kind,true)
+ }
+ if(state.paintRecipe&&Pigment.valid(state.paintRecipe)&&tool===5&&!magic&&activeNib==='water'){loadedPaint=state.paintRecipe;selectTool(5)}
  future=state.future;controls()
 }
 function layered(data,actions,future=[]){
  return !!data.layers?.order||actions.some(g=>g[0]?.edit)||future.some(g=>g[0]?.edit)
 }
+function hasRegion(a,b=[]){return a.some(g=>g[0]?.region)||b.some(g=>g[0]?.region)}
 function hasWords(actions,future=[]){
  return actions.some(g=>g[0]?.letter)||future.some(g=>g[0]?.letter)
 }
@@ -70,7 +75,7 @@ function projectData(title){
  if(!data.tips?.length){
   delete desk.sizeLimits['nib-custom'];delete desk.nibSizes.custom
  }
- return {format:'Impasto',version:data.rosette||data.starSky?8:layered(data,historyList,desk.future)?7:hasWords(historyList,desk.future)?6:data.tips?.length?4:3,doc:data,actions:historyList,desk}
+ return {format:'Impasto',version:hasPaint(historyList,desk)?10:hasRegion(historyList,desk.future)?9:data.rosette||data.starSky?8:layered(data,historyList,desk.future)?7:hasWords(historyList,desk.future)?6:data.tips?.length?4:3,doc:data,actions:historyList,desk}
 }
 function checkProject(obj){
  const need=ok=>{if(!ok)throw Error('invalid project')}
@@ -79,11 +84,12 @@ function checkProject(obj){
  const tint=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)
  const nib=v=>typeof v==='string'&&Object.hasOwn(nibs,v)
  const xy=p=>number(p.x,-4096,4096)&&number(p.y,-4096,4096)
- need(obj?.format==='Impasto'&&[1,2,3,4,6,7,8].includes(obj.version))
+ need(obj?.format==='Impasto'&&[1,2,3,4,6,7,8,9,10].includes(obj.version))
  const {doc:d,desk:s}=obj
  need(d&&s&&typeof d==='object'&&!Array.isArray(d)&&typeof s==='object'&&!Array.isArray(s))
- if(d.rosette!==undefined)need(obj.version===8&&Patterns.valid(d.rosette))
- if(d.starSky!==undefined)need(obj.version===8&&Patterns.validSky(d.starSky))
+ if(s.paintRecipe!==undefined)need(obj.version===10&&Pigment.valid(s.paintRecipe)&&s.activeNib==='water'&&s.color===Pigment.css(s.paintRecipe.pigmentsQ4))
+ if(d.rosette!==undefined)need(obj.version>=8&&Patterns.valid(d.rosette))
+ if(d.starSky!==undefined)need(obj.version>=8&&Patterns.validSky(d.starSky))
  const wide=obj.version>=3
  if(obj.version===4||obj.version>=6&&d.tips!==undefined){
   need(Array.isArray(d.tips)&&d.tips.length>0&&d.tips.length<=128&&d.tips.every(BrushIO.valid))
@@ -108,12 +114,16 @@ function checkProject(obj){
   need(integer(l.active,0,1)&&integer(l.opacity,5,100))
   for(const a of [l.show,l.locked])need(Array.isArray(a)&&a.length===2&&a.every(b=>typeof b==='boolean'))
  }
+ if(s.shape!==undefined){
+  need(s.shape&&s.tool===5&&!s.toys?.kind&&['line','oval','box','triangle'].includes(s.shape.kind))
+  need(typeof s.shape.regular==='boolean'&&typeof s.shape.solid==='boolean')
+ }
  const toys=s.toys
  if(toys!==undefined){
   need(typeof toys.lastStamp==='string'&&Object.hasOwn(motifs,toys.lastStamp))
   need(integer(toys.stampSize,1,maxFor('stamp'))&&typeof toys.stampTint==='boolean'&&typeof toys.stampTrail==='boolean')
   need(typeof toys.kind==='string'&&(!toys.kind||s.tool===5&&(Object.hasOwn(specials,toys.kind)||toys.kind.startsWith('stamp:')&&Object.hasOwn(motifs,toys.kind.slice(6)))))
-  if(toys.kind==='starshower'||toys.kind==='mandala')need(obj.version===8&&(toys.kind==='starshower'?d.starSky:d.rosette))
+  if(toys.kind==='starshower'||toys.kind==='mandala')need(obj.version>=8&&(toys.kind==='starshower'?d.starSky:d.rosette))
   for(const key of Object.keys(specials)){
    if((key==='mandala'||key==='starshower')&&toys.sizes[key]===undefined&&toys.kind!==key)continue
    need(integer(toys.sizes[key],1,maxFor('wonder-'+key)))
@@ -169,14 +179,27 @@ function checkProject(obj){
     need(number(p.a,-7,7)&&number(p.power)&&number(p.vis)&&number(p.splash)&&number(p.r,0,wide?radiusCap[p.tool]:366)&&integer(p.seed,0,4294967295))
     need(p.color===null||Array.isArray(p.color)&&p.color.length===3&&p.color.every(v=>number(v,0,255)))
     need(p.tool!==6||p.color)
+    if(p.recipe!==undefined)need(obj.version===10&&p.tool===5&&p.nib==='water'&&p.color&&Pigment.valid(p.recipe)&&!p.shape&&!p.stamp&&!p.prism&&!p.ribbon)
+    if(p.region!==undefined){
+     need(obj.version>=9&&group.length===1&&p.tool===6&&p.region&&!p.edit&&!p.letter)
+     FillRecord.scan(p.region)
+    }
     need(p.from==null||xy(p.from));need(p.nib==null||nib(p.nib))
     need(p.zone==null||integer(p.zone,0,4194304))
     need(p.tool===6||p.r>0)
+    if(p.r0!==undefined)need(p.tool===5&&p.from&&number(p.r0,.5,wide?radiusCap[5]:366)&&!p.shape&&!p.stamp&&!p.ribbon&&!p.prism)
     if(p.prism!==undefined){
-     need(obj.version===8&&d.starSky&&p.tool===5&&p.color&&!p.nib&&!p.edit&&!p.letter&&!p.ribbon&&!p.shape&&!p.stamp&&p.tip===undefined)
+     need(obj.version>=8&&d.starSky&&p.tool===5&&p.color&&!p.nib&&!p.edit&&!p.letter&&!p.ribbon&&!p.shape&&!p.stamp&&p.tip===undefined)
      const u=p.prism
      need(Array.isArray(u)&&u.length===3&&number(u[0],0,360)&&number(u[1],0,18000)&&integer(u[2],0,4))
     }
+    if(p.sweep!==undefined)need(p.sweep===true&&p.tool===5&&p.from&&typeof p.begin==='boolean'&&
+     (p.spectrum!==undefined||['marker','pencil','water'].includes(p.nib))&&
+     !p.shape&&!p.stamp&&!p.ribbon&&!p.prism&&!p.edit&&!p.letter&&p.tip===undefined&&number(p.power0))
+    if(p.power0!==undefined)need(p.sweep===true)
+    if(p.spectrum!==undefined)need(p.sweep&&!p.nib&&!p.recipe&&p.color&&number(p.spectrum,0,660))
+    if(p.pose!==undefined)need(p.sweep&&p.recipe?.brush?.split&&Array.isArray(p.pose)&&p.pose.length===6&&
+     p.pose.every((value,i)=>i%3===2?number(value,-7,7):number(value,-1,1)))
     if(p.begin!==undefined)need(typeof p.begin==='boolean')
     if(p.tip!==undefined||p.shape||p.stamp||p.ribbon)need(p.tool===5)
     need(p.ribbon===undefined||p.ribbon===true&&p.tool===5&&!p.nib)
@@ -221,12 +244,30 @@ function checkProject(obj){
 }
 function saveWork(){
  if(!doc)return
- modal('작품 저장','<div class="now"><img id="cover" alt=""><div><label for="workName">그림 이름</label><div class="rename"><input id="workName" maxlength="64"></div></div></div><button id="saveFile" class="primary">'+icon('save')+'작품 파일 만들기 · .impasto</button><p id="fileStatus" role="status"></p><p>사진, 숨긴 층, 서명, 작가 이름, 사용한 붓이 함께 담겨요. 글씨를 다시 고치려면 작품 파일을 저장하세요.</p><button id="saveImage">'+icon('share')+'이미지 저장 · PNG / 투명 PNG / JPG</button><details><summary>보호자용 · 그린 기록과 이어 그리기</summary><div id="workMeter"></div><button id="extendWork">새 종이에 이어 그리기</button></details><button id="manageFiles" class="vaultLink">저장 공간 · 전체 백업</button>')
+ modal('작품 저장','<div class="now"><img id="cover" alt=""><div><label for="workName">그림 이름</label><div class="rename"><input id="workName" maxlength="64"></div></div></div><div class="saveHere"><button id="keepVersion">'+icon('album')+'내 그림에 사본 보관</button><small id="draftMessage"></small></div><button id="saveFile" class="primary">'+icon('save')+'작품 파일 만들기 · .impasto</button><p id="fileStatus" role="status"></p><p>사진, 숨긴 층, 서명, 작가 이름, 사용한 붓이 함께 담겨요. 글씨를 다시 고치려면 작품 파일을 저장하세요.</p><button id="saveImage">'+icon('share')+'이미지 저장 · PNG / 투명 PNG / JPG</button><details><summary>보호자용 · 그린 기록과 이어 그리기</summary><div id="workMeter"></div><button id="extendWork">새 종이에 이어 그리기</button></details><button id="manageFiles" class="vaultLink">저장 공간 · 전체 백업</button>')
  const status=$('fileStatus'),name=$('workName')
  $('cover').src=thumbnail().src;name.value=doc.title
  const n=actionCount()
  $('workMeter').textContent='그린 기록 '+n.toLocaleString()+' / 600,000점 · 다시 실행 포함'
  status.textContent=unsaved?'자동 저장을 확인할 수 없어요. 꼭 파일을 저장해 주세요.':n>=480000?'그린 기록이 많아요. 작품 파일을 남기고 새 종이에 이어 그려 보세요.':''
+ const version=$('keepVersion')
+ version.disabled=!db||Journal.info().locked
+ const draft=$('draftMessage')
+ draft.textContent=DeskUI.saveLabel(true)
+ on('keepVersion',async()=>{
+  if(version.disabled||dialog.classList.contains('working'))return
+  version.disabled=true
+  const done=busyDialog()
+  try{
+   const title=(name.value.trim().replace(/\.impasto$/i,'').slice(0,57)||'나의 그림')+' · 보관본'
+   draft.textContent='사본을 보관하고 있어요…'
+   await Journal.snapshot(title)
+   dialog.close();note('내 그림에 사본을 남겼어요. 지금 그림은 계속 그릴 수 있어요.',3200)
+  }catch(e){
+   version.disabled=!db||Journal.info().locked
+   draft.textContent=storageMessage(e,'보관하지 못했어요. 작품 파일로 저장해 주세요.')
+  }finally{done()}
+ })
  on('saveImage',()=>$('share').click())
  on('manageFiles',openVault);on('extendWork',nextPage)
  on('saveFile',async()=>{
@@ -261,7 +302,7 @@ $('workFile').onchange=async e=>{
  if(!f||switching)return
  const done=busyDialog()
  try{
-  if(await StudioFiles.tag(f).catch(()=>'')===StudioFiles.box){done();return await showRestore(f)}
+  if([StudioFiles.box,'IMPBOX2\n'].includes(await StudioFiles.tag(f).catch(()=>''))){done();return await showRestore(f)}
   const {doc:data,actions,desk}=await StudioFiles.decode(f)
   delete data.initial;data.uid=newID()
   done()

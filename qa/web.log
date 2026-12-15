@@ -1,0 +1,115 @@
+PASS overlapping moves in six directions preserve premultiplied colour and paint height
+PASS bottom-layer highlighter alpha, triangular lasso mask and protected template edge
+PASS partial opacity on multiple upper sheets, hidden layers and sixth-layer tile undo
+PASS pale object with similar brightness, bounded refinement and selection paths
+PASS GBR round trip, ABR raw + PackBits, Procreate shape archives, PNG alpha, bad files, spacing, v4 layers/replay and validation
+PASS missing offline files, wrong-build refusal, exact repair of all 40 assets, private data excluded
+PASS storage probe success and abort leave current work and revision intact
+PASS soft eraser rim and core, 800px overlap, edge clipping, height, multi-layer lighting, ink boundaries, undo, redo, frame delivery
+PASS diagonal full-scan pixel oracle, both layers, height, four impact tools and sparse undo/redo
+PASS bounded bucket region, shared queue, restored fill boundary and two-layer redo
+PASS 2048x1536 diagonal refresh 204392 / 2854800 pixels, full-canvas cache fallback
+fill: 5.297ms
+PASS closed 1px, similar colors, outside, refill, diagonals, corner, full paper 256 256
+fill: 251.979ms
+PASS closed 1px, similar colors, outside, refill, diagonals, corner, full paper 2048 1536
+PASS colouring sheet outline, locked section and bucket
+PASS 24 stamps, 11 pens, v2 sample, validation, isolated layers, eraser, bucket, opacity, ribbon joins, playback
+PASS normal and recovery navigation, online, offline, slow, HTTP 503 and cached redirect handling
+PASS install, manifest sizes, 40 offline assets, subpath routing, version cleanup and private file exclusion
+PASS eight virtual pigments, 84 binary mixtures, proportional invariance
+PASS CIEDE2000 references, monotonic match, empty, 94.9/95/98.9/99/100 boundaries
+PASS 10000 reachable seeded missions, no trivial or repeated targets in tested sets
+PASS transparent wash, single-gesture coverage, oil relief, invalid material rejection
+PASS stirring changed surface, preserved pigment mass, settled without persistent frames
+PASS two-pigment edges, finite load, auto-refill, stable file replay
+PASS optional signature, author opt-in, stale PNG cancellation, share confirmation and title omission
+PASS distinct nib textures, deterministic replay, highlighter overlap, project and malformed file checks
+PASS long hold, 8-drop limit, one undo, rotation, blur and cancellation rollback
+PASS direct squeeze grouped undo, redo, pointer cancel, outside release
+PASS empty and cancelled samples, mixed pigment pick, flip, undo, presets, auto mode, file validation
+PASS quiz pickup transfers the local pigment field and leaves score and progress intact
+PASS independent quiz, daily restore, saved oil paint, tapping, quarter drops, recipe file round-trip, malformed file, practice reveal
+PASS horizontal and vertical gaps 0–4 against every setting, protected lines and mask replay
+PASS diagonal bridge, transparent alpha barrier, tolerance and current sheet
+PASS 120 randomized flood comparisons, bitset fallback, truncated and invalid runs
+PASS full sheet 1 12 0.0 ms search 4 base64 chars
+PASS full sheet 12 1 0.0 ms search 4 base64 chars
+PASS full sheet 2048 1536 112.0 ms search 8 base64 chars
+PASS closed antialiased circle, protected edge pixels 890
+PASS all slider positions, cap and numeric controls, independent limits, v3 history and rejection of invalid widths
+PASS 25 material profiles, smooth continuous loops and preview bounds
+PASS 25 distinct sounds, waveform bounds, pitch, pressure, volume, mute, storage, throttling, voice limit, unsupported audio
+PASS continuous friction, one source per stroke with gain and release
+PASS 656 CSS px at DPR 2 → 1312×738 standard progressive paint and highlights
+PASS 350 CSS px at DPR 3 → 1056×594 standard progressive paint and highlights
+PASS 730 CSS px at DPR 3 → 1920×1080 standard progressive paint and highlights
+PASS 350 CSS px at DPR 3 → 960×540 low-memory progressive paint and highlights
+PASS preview cancellation, drag mass, compact undo, rapid taps, resize, stirring and close cleanup
+PASS v5 multi-frame gesture, redo, raw fallback, legacy, backup checksums, malformed files and safety limits
+PASS retry reads, palette 5+1, tips 3+1, rollback and backup after failed deletion
+PASS backup 60+1, errors at 1, 31, 61, zero success, separate retry
+PASS malformed and oversized image headers and invalid backup thumbnail
+PASS legacy draft cleanup, aborted migration, preserved legacy album blocks and independent working slot
+PASS stalled write timeout, aborted transaction, retained last good drawing and successful retry
+PASS incremental writes, redo cursor, quota abort, retry, coalescing, migration, restore as copies, rollback, concurrent editor guard
+PASS bounded two-layer undo including pigment height and fill boundaries
+PASS single, 22 and 220 segment strokes match within one channel level for brush, marker, pencil, rainbow
+PASS no hue steps across 660px rainbow and seamless cycle
+PASS tilt and 180 degree roll on water, oil and gel, 359 to 1 wrap, neutral defaults and touch fallback
+PASS prompts, paint mixtures, shape geometry, separate playback and editor equivalence
+PASS DOMContentLoaded, blocked database, manual drawing, autosave suspended, late open closed
+PASS DOMContentLoaded, timeout database, manual drawing, autosave suspended, late open closed
+PASS worker, cancel while computing, cancel preview, independent layer, outline, single undo and redo
+PASS hidden source after save, cold restore, v9 file, backup record, playback and malformed region rejection
+PASS sliced fallback, current sheet, mandatory large area warning, no-preview mode and preserved redo
+PASS legacy example Hello-Frog
+PASS legacy example Rainbow-Hill
+PASS legacy example Star-Bloom
+PASS legacy example Starlight-Picnic
+PASS mandala reset, discard preview, return, changed count, no old tile or stroke block after restart
+PASS original album pixels after replacing strokes, autosaving, restarting and discarding changes
+PASS common decision screen, back, starshower discard to black, stable album
+PASS cancel by closing, broken target keeps draft, storage failure still offers file save, discard and cancel
+PASS flatten without adding a tile and switch without IndexedDB
+PASS coalesced pen samples, responsive 800px erase, pinch rollback, pointer cancel, pending frame dropped
+PASS eraser release point, grouped undo and redo, cold restart, tap and intervening ink during replay
+PASS top Start, 12 badge, normal New, back, other, same settings, pen width, colour, archive and restart
+PASS reset warning, draft back, cancel, disk failure, archive before reset, restore old artwork
+PASS cross, tiles, gear hidden outside mode, starry black paper, style, density, cycle, size, restart, ordinary paper
+PASS all five brushes, tapered segment in rendered pixels, no final pressure spike [ 31, 51, 69, 41 ]
+PASS tapered stroke pixels after undo/redo and auto-save restart, portable file, invalid radius guard
+PASS touch pressure ignored, hand mode, mouse, default 0.5 or missing samples, pen-only lock, quick unlock
+PASS isolated pressure pad, live input classification, constant pen feedback, three response presets
+PASS rainbow arc length, redo, file round trip, invalid phase rejection, live orientation reading
+PASS matching pressure in mirrored and mandala branches
+PASS lotus 57 colouring regions larger than 800 pixels
+PASS crystal 83 colouring regions larger than 800 pixels
+PASS sunwheel 86 colouring regions larger than 800 pixels
+PASS one-tap toolbox, master, mute, 25 independent levels and reset within three actions
+PASS tool routes, 24 stamps without a category step, magic, templates, save, installation, rename and photo-only entries
+PASS transparent white, highlighter alpha, eraser holes, opacity, hide/lock, isolate clear and undo
+PASS duplicate, stacking, delete, redo in saved file and blocked merge into locked decoration
+PASS two-line type, move, border, edit, undo/redo, cold autosave, project, backup and 6 invalid data rejections
+PASS text merge into decoration, undo to editable, redo, visibility and merged restart
+PASS actual PNG and JPEG signatures, decoded alpha, 90-degree rotate, flip, square crop, resize, source unchanged
+PASS flatten visible layers into a new background with original history intact
+PASS add, rename, stack order, visibility, lock, duplicate, delete, undo and redo
+PASS rectangle move, lasso copy, select all erase, cold restart, .impasto with redo and malformed files
+PASS six layers, upper-sheet clear/undo, text with v7 backup
+PASS local cutout, restore and erase, undo/redo, project reopen, malformed masks, decoded transparent PNG
+PASS previous file, archive, black paper, spectrum, texture switch, undo, redo, saved pixels, invalid settings
+PASS four symmetries, grouped undo, centre, dotted lines, guide excluded from pixels, project round trip, templates menu
+PASS finger lock, two-finger pinch, stylus and palm, zoom and centre on resize, finger unlock, save indicator
+PASS eraser returns to mandala with 12 divisions, same width, sponge and selected stamp
+PASS independent snapshot, named album entry, original draft untouched, shape controls and redo, invalid shape rejected
+PASS duplicate keeps selected tool, redo, layer contents and restart, isolated from both saved versions
+PASS eleven help topics, 100 new strokes require only 100 new pack operations, rewritten branch persists
+PASS quota failure, safe retry, corrupt journal rejection and stale-tab overwrite prevention, file export remains available
+PASS toolbox destinations, Korean CSS and paint tube names
+PASS restored palette field, swapped local colours, direct return and saved paint reuse
+PASS smart region, water and oil, v10 saved undo then redo, identical pixels and elevation
+PASS picked brush on artwork, undo, file restore, redo, journal and shelf
+PASS two-colour tilt and rotation through 0 degrees, invalid pose guard, exact saved pixels
+PASS studio palette, autosave, malformed material rejection and IMPBOX2 recovery
+PASS five puzzles, 100% via tube presses, best recovery, shelf, isolated undo

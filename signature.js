@@ -41,8 +41,9 @@ function editor(s){
  modal('손서명','<small>손가락이나 펜으로 서명하세요. 체크무늬는 투명 영역입니다.</small><canvas id="sigPad" width="1000" height="330" aria-label="손서명 입력 영역"></canvas><div class="sigRow"><label class="customInk">잉크<input id="sigColor" type="color"></label><button id="backStroke">한 획 취소</button><button id="clearSig">다시 쓰기</button></div><button class="primary" id="locate">작품에 배치</button><button id="backShare">취소</button>')
  const c=$('sigPad'),ctx=c.getContext('2d');let active=null
  const redraw=()=>{ctx.clearRect(0,0,padW,padH);s.lines.forEach(p=>line(ctx,p,s.ink));$('locate').disabled=$('backStroke').disabled=$('clearSig').disabled=!s.lines.length}
- function point(e){const r=c.getBoundingClientRect();return [clamp((e.clientX-r.left)/r.width)*padW,clamp((e.clientY-r.top)/r.height)*padH,e.pointerType==='pen'?clamp(e.pressure,.1,1):.55]}
- c.onpointerdown=e=>{if(active!==null||e.button!==0)return;e.preventDefault();active=e.pointerId;c.setPointerCapture(active);s.lines.push([point(e)]);redraw()}
+ let input
+ function point(e){PenInput.update(input,e);const r=c.getBoundingClientRect();return [clamp((e.clientX-r.left)/r.width)*padW,clamp((e.clientY-r.top)/r.height)*padH,clamp(input.value??.55,.1,1)]}
+ c.onpointerdown=e=>{if(active!==null||e.button!==0||PenInput.ignore(e))return;e.preventDefault();input=PenInput.begin(e);active=e.pointerId;c.setPointerCapture(active);s.lines.push([point(e)]);redraw()}
  c.onpointermove=e=>{if(active!==e.pointerId)return;const pts=s.lines.at(-1);let samples=e.getCoalescedEvents?.();for(const ev of samples?.length?samples:[e]){let pt=point(ev),last=pts.at(-1);if(Math.hypot(last[0]-pt[0],last[1]-pt[1])<.65)continue;pts.push(pt);line(ctx,[last,pt],s.ink)}}
  c.onpointerup=c.onpointercancel=c.onlostpointercapture=e=>{if(active===e.pointerId)active=null}
  $('sigColor').value=s.ink;$('sigColor').oninput=e=>{s.ink=e.target.value;redraw()}

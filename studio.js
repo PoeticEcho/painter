@@ -99,7 +99,7 @@ function extraSwatches(){
   if(!list.length)continue
   const label=document.createElement('small');label.textContent=title;box.append(label)
   for(const c of list){
-   const b=document.createElement('button');b.style.background=c;b.setAttribute('aria-label',title+' '+c)
+   const b=document.createElement('button');b.style.background=c;b.title=Pigment.label(c);b.setAttribute('aria-label',title+' '+b.title+' '+c)
    b.onclick=()=>{setColor(c);drawer(false)};box.append(b)
   }
  }
@@ -135,7 +135,6 @@ on('ideaHint',()=>ideaCard(true))
 // Artist's primaries have tuned midpoint colours. This is a teaching palette,
 // not a prediction of the spectral behaviour of a particular brand of paint.
 const pots=['#ee3943','#ffd42b','#245ee8','#ffffff','#242339','#24b977','#a35cdd','#ff8736']
-const potNames=['빨강','노랑','파랑','하양','검정','초록','보라','주황']
 const blends={'0-1':'#ff8736','0-2':'#a35cdd','1-2':'#24b977','0-5':'#9e663b','1-6':'#a57b47','2-7':'#866655'}
 const asHex=rgb=>'#'+rgb.map(c=>clamp(Math.round(c),0,255).toString(16).padStart(2,'0')).join('')
 function mixPaint(left,right,t){
@@ -146,7 +145,7 @@ function mixPaint(left,right,t){
 let mixture=[pots[1],pots[2]],amount=50
 function mixer(){
  const options=Array.from(new Set([...pots,color||lastInk]))
- const tag=c=>potNames[pots.indexOf(c)]||'내 색'
+ const tag=c=>Pigment.label(c)
  let side=0,mixed
  modal('색 섞기',`<div class="mixview"><button id="leftPot"><i></i><span></span></button><b>+</b><button id="rightPot"><i></i><span></span></button><b>=</b><div id="blendResult"><i></i><output aria-live="polite"></output></div></div>
  <div id="mixRatio"></div><p id="mixHint"></p>
@@ -160,7 +159,7 @@ function mixer(){
   }
   mixed=mixPaint(mixture[0],mixture[1],amount/100)
   $('blendResult').querySelector('i').style.background=mixed
-  $('blendResult').querySelector('output').textContent=potNames[pots.indexOf(mixed)]||mixed.toUpperCase()
+  $('blendResult').querySelector('output').textContent=Pigment.label(mixed)
   $('mixHint').textContent=(side?'오른쪽':'왼쪽')+'에 넣을 색을 골라요.'
   $('content').querySelectorAll('[data-pot]').forEach(el=>el.setAttribute('aria-pressed',mixture[side]===el.dataset.pot))
   $('mixRatio').querySelector('output').textContent=(100-amount)+'%  +  '+amount+'%'
@@ -174,7 +173,12 @@ function mixer(){
  })
  update()
 }
-on('blend',mixer)
+on('blend',()=>PaintBridge.open('mix'))
+on('paletteRail',()=>PaintBridge.tray())
+on('paintShelf',()=>PaintBridge.open('shelf'))
+on('activePaint',()=>PaintBridge.open('mix',loadedPaint))
+on('quizInk',()=>PaintBridge.open('home'))
+on('quickBlend',mixer)
 
 // Play in a separate buffer, sharing only read-only picture data. The order,
 // grid changes and recorded seeds are the same as for undo and reload.
@@ -252,11 +256,16 @@ function movie(){
  }
  on('rewind',rewind);on('pause',toggle);on('nextStep',()=>{stop();advance()})
  on('toDraw',()=>dialog.close())
- dialog.addEventListener('close',()=>{
+ function dispose(){
+  if(disposed)return
   disposed=true;clearTimeout(handle);screen.width=screen.height=1
   for(const k of Object.keys(player))delete player[k]
+  dialog.removeEventListener?.('close',dispose)
+  if(DeskUI.disposePanel===dispose)DeskUI.disposePanel=null
   if(screen.isConnected)$('content').replaceChildren()
- },{once:true})
+ }
+ DeskUI.disposePanel=dispose
+ dialog.addEventListener('close',dispose,{once:true})
  show()
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)toggle()
 }

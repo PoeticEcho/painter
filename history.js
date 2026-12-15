@@ -45,7 +45,7 @@ const RecentPaint=(()=>{
   // Cover rotated custom tips and the longest possible droplets. An
   // animated impact visits the same tiles repeatedly but stores them once.
   const extent=p.tool<4?2.1+2.65*(p.splash??1)*(1.2-(p.vis??0)*.63):p.tip===undefined?1:1.42
-  view.bands(p.from||p,p,p.r*extent+5,patch)
+  view.bands(p.from||p,p,Math.max(p.r,p.r0||0)*extent+5,patch)
  }
  function redraw(entry){
   const {view,tiles}=entry
@@ -98,7 +98,7 @@ const RecentPaint=(()=>{
   return true
  }
  function clear(){current=null;stack=[];held=0}
- return {begin,capture,commit,revert,clear,stop:()=>{current=null},bytes:()=>held}
+ return {edge,tracking:view=>current?.view===view,begin,capture,commit,revert,clear,stop:()=>{current=null},bytes:()=>held}
 })()
 
 // The pigment arrays always reflect the latest input. Batch only display

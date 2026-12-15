@@ -61,7 +61,7 @@ for(let i=0;i<100;i++){fx.play('pen');now++}
 assert.equal(starts.length,4)
 for(let i=0;i<20;i++){now+=110;fx.play('pen')}
 assert(starts.length-stops<=3);assert(buffers<=6)
-fx.setLevel(24);fx.setEnabled(false);assert.equal(stops,starts.length)
+fx.setContinuous(true);assert(audio.create(host).continuous);fx.setContinuous(false);fx.setLevel(24);fx.setEnabled(false);assert.equal(stops,starts.length)
 const reload=audio.create(host);assert.equal(reload.volume('pen'),31);assert.equal(reload.volume('brush'),0)
 assert.equal(reload.level,24);assert(!reload.enabled);assert(!reload.play('hammer'));assert.equal(n,1)
 assert(!audio.create({}).play('brush'))
@@ -74,6 +74,7 @@ class ContactContext extends Context{
  }
 }
 const paper=audio.create({AudioContext:ContactContext})
+assert.equal(paper.continuous,false);paper.setContinuous(true)
 for(const nib of ['pencil','felt','marker','highlight','water']){
  for(let i=0;i<30;i++)assert(paper.play('pen',{drag:true,size:20,speed:.5,power:.55,nib}))
  paper.endStroke()

@@ -1,0 +1,101 @@
+tests/atelier.cjs
+PASS overlapping moves in six directions preserve premultiplied colour and paint height
+PASS bottom-layer highlighter alpha, triangular lasso mask and protected template edge
+PASS partial opacity on multiple upper sheets, hidden layers and sixth-layer tile undo
+PASS pale object with similar brightness, bounded refinement and selection paths
+tests/brushes.cjs
+PASS GBR round trip, ABR raw + PackBits, Procreate shape archives, PNG alpha, bad files, spacing, v4 layers/replay and validation
+tests/device.cjs
+PASS missing offline files, wrong-build refusal, exact repair of all 35 assets, private data excluded
+PASS storage probe success and abort leave current work and revision intact
+tests/eraser.cjs
+PASS soft eraser rim and core, 800px overlap, edge clipping, height, multi-layer lighting, ink boundaries, undo, redo, frame delivery
+tests/fast-render.cjs
+PASS diagonal full-scan pixel oracle, both layers, height, four impact tools and sparse undo/redo
+PASS bounded bucket region, shared queue, restored fill boundary and two-layer redo
+PASS 2048x1536 diagonal refresh 204392 / 2854800 pixels, full-canvas cache fallback
+tests/fill.cjs
+fill: 2.315ms
+PASS closed 1px, similar colors, outside, refill, diagonals, corner, full paper 256 256
+fill: 163.465ms
+PASS closed 1px, similar colors, outside, refill, diagonals, corner, full paper 2048 1536
+PASS colouring sheet outline, locked section and bucket
+tests/layers.cjs
+PASS 24 stamps, 11 pens, v2 sample, validation, isolated layers, eraser, bucket, opacity, ribbon joins, playback
+tests/memory-db.cjs
+tests/navigation.cjs
+PASS normal and recovery navigation, online, offline, slow, HTTP 503 and cached redirect handling
+tests/offline.cjs
+PASS install, manifest sizes, 35 offline assets, subpath routing, version cleanup and private file exclusion
+tests/privacy.cjs
+PASS optional signature, author opt-in, stale PNG cancellation, share confirmation and title omission
+tests/project.cjs
+PASS distinct nib textures, deterministic replay, highlighter overlap, project and malformed file checks
+tests/size.cjs
+PASS all slider positions, cap and numeric controls, independent limits, v3 history and rejection of invalid widths
+tests/sound.cjs
+PASS 25 material profiles, smooth continuous loops and preview bounds
+PASS 25 distinct sounds, waveform bounds, pitch, pressure, volume, mute, storage, throttling, voice limit, unsupported audio
+PASS continuous friction, one source per stroke with gain and release
+tests/storage.cjs
+PASS v5 multi-frame gesture, redo, raw fallback, legacy, backup checksums, malformed files and safety limits
+PASS retry reads, palette 5+1, tips 3+1, rollback and backup after failed deletion
+PASS backup 60+1, errors at 1, 31, 61, zero success, separate retry
+PASS malformed and oversized image headers and invalid backup thumbnail
+PASS legacy draft cleanup, aborted migration, preserved legacy album blocks and independent working slot
+PASS stalled write timeout, aborted transaction, retained last good drawing and successful retry
+PASS incremental writes, redo cursor, quota abort, retry, coalescing, migration, restore as copies, rollback, concurrent editor guard
+PASS bounded two-layer undo including pigment height and fill boundaries
+tests/studio.cjs
+PASS prompts, paint mixtures, shape geometry, separate playback and editor equivalence
+tools/verify-boot.cjs
+PASS DOMContentLoaded, blocked database, manual drawing, autosave suspended, late open closed
+PASS DOMContentLoaded, timeout database, manual drawing, autosave suspended, late open closed
+tools/verify-discard.cjs
+PASS mandala reset, discard preview, return, changed count, no old tile or stroke block after restart
+PASS original album pixels after replacing strokes, autosaving, restarting and discarding changes
+PASS common decision screen, back, starshower discard to black, stable album
+PASS cancel by closing, broken target keeps draft, storage failure still offers file save, discard and cancel
+PASS flatten without adding a tile and switch without IndexedDB
+tools/verify-gesture.cjs
+PASS coalesced pen samples, responsive 800px erase, pinch rollback, pointer cancel, pending frame dropped
+PASS eraser release point, grouped undo and redo, cold restart, tap and intervening ink during replay
+tools/verify-mini.cjs
+PASS top Start, 12 badge, normal New, back, other, same settings, pen width, colour, archive and restart
+PASS reset warning, draft back, cancel, disk failure, archive before reset, restore old artwork
+PASS cross, tiles, gear hidden outside mode, starry black paper, style, density, cycle, size, restart, ordinary paper
+tools/verify-pressure.cjs
+PASS all five brushes, tapered segment in rendered pixels, no final pressure spike [ 31, 51, 69, 41 ]
+PASS tapered stroke pixels after undo/redo and auto-save restart, portable file, invalid radius guard
+PASS touch pressure ignored, hand mode, mouse, default 0.5 or missing samples, pen-only lock, quick unlock
+PASS isolated pressure pad, live input classification, constant pen feedback, three response presets
+PASS matching pressure in mirrored and mandala branches
+tools/verify-sheets.cjs
+PASS lotus 57 colouring regions larger than 800 pixels
+PASS crystal 83 colouring regions larger than 800 pixels
+PASS sunwheel 86 colouring regions larger than 800 pixels
+tools/verify-toolbox.cjs
+PASS one-tap toolbox, master, mute, 25 independent levels and reset within three actions
+PASS tool routes, 24 stamps without a category step, magic, templates, save, installation, rename and photo-only entries
+tools/verify-v12.cjs
+PASS transparent white, highlighter alpha, eraser holes, opacity, hide/lock, isolate clear and undo
+PASS duplicate, stacking, delete, redo in saved file and blocked merge into locked decoration
+PASS two-line type, move, border, edit, undo/redo, cold autosave, project, backup and 6 invalid data rejections
+PASS text merge into decoration, undo to editable, redo, visibility and merged restart
+PASS actual PNG and JPEG signatures, decoded alpha, 90-degree rotate, flip, square crop, resize, source unchanged
+PASS flatten visible layers into a new background with original history intact
+tools/verify-v13.cjs
+PASS add, rename, stack order, visibility, lock, duplicate, delete, undo and redo
+PASS rectangle move, lasso copy, select all erase, cold restart, .impasto with redo and malformed files
+PASS six layers, upper-sheet clear/undo, text with v7 backup
+PASS local cutout, restore and erase, undo/redo, project reopen, malformed masks, decoded transparent PNG
+tools/verify-v14.cjs
+PASS previous file, archive, black paper, spectrum, texture switch, undo, redo, saved pixels, invalid settings
+PASS four symmetries, grouped undo, centre, dotted lines, guide excluded from pixels, project round trip, templates menu
+tools/verify-v15.cjs
+PASS finger lock, two-finger pinch, stylus and palm, zoom and centre on resize, finger unlock, save indicator
+PASS eraser returns to mandala with 12 divisions, same width, sponge and selected stamp
+PASS independent snapshot, named album entry, original draft untouched, shape controls and redo, invalid shape rejected
+PASS duplicate keeps selected tool, redo, layer contents and restart, isolated from both saved versions
+PASS nine help topics, 100 new strokes require only 100 new pack operations, rewritten branch persists
+PASS quota failure, safe retry, corrupt journal rejection and stale-tab overwrite prevention, file export remains available

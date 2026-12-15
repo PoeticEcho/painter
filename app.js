@@ -65,9 +65,19 @@ let panelTab='settings',lastInk='#ff705d',sampled='#eacdbb',sizeTimer,sizeDrag=n
 function syncInk(){
  let value=color||sampled
  document.documentElement.style.setProperty('--ink',value)
- $('inkName').textContent=color?value.toUpperCase():'사진 색'
- $('inkButton').title=(color||'사진 색')+' · 색 고르기'
- $('tune').setAttribute('aria-label',(color||'사진 색')+' · 색상과 도구 설정')
+ const sides=Pigment.pairLabels(loadedPaint)
+ const known=Pigment.label(value),word=sides?sides.join(' · '):known
+ const title=magic==='rainbow'?'무지개':(color?'':'사진 색 · ')+word
+ $('railInk').textContent=magic==='rainbow'?'무지개':sides?sides.join('·'):known
+ $('inkButton').setAttribute('aria-label',title+' · 색 고르기')
+ $('inkName').textContent=title
+ $('sampleInk').title=title+' · '+value.toUpperCase()
+ $('inkButton').title=title+' · 색 고르기'
+ $('tune').title=title+' · 색상과 도구 설정'
+ $('tune').setAttribute('aria-label',$('tune').title)
+ const picked=sides&&(loadedPaint.brush.pickup||Pigment.pair(loadedPaint.pigmentsQ4).map(i=>Pigment.rgb(Pigment.one(i))))
+ const face=picked?'linear-gradient(120deg,rgb('+picked[0]+') 49%,rgb('+picked[1]+') 51%)':value
+ document.documentElement.style.setProperty('--ink-face',face)
  document.body.classList.toggle('from-photo',!color)
 }
 function atPoint(pt){
@@ -104,7 +114,7 @@ function drawer(open,tab=panelTab){
  if(open)setPicking(false)
  const changed=document.body.classList.contains('expanded')!==open
  document.body.classList.toggle('expanded',open);$('tune').setAttribute('aria-expanded',open)
- if(open&&tab==='color'&&doc){extraSwatches();window.refreshPins?.()}
+ if(open&&tab==='color'&&doc){$('activePaint').hidden=!loadedPaint;extraSwatches();window.refreshPins?.()}
  panelTab=tab;panel()
  if(changed&&paint)refit()
 }
@@ -139,7 +149,7 @@ quick.onpointermove=e=>{
  let d=sizeDrag;if(!d||d.id!==e.pointerId)return
  d.moved||=Math.abs(e.clientY-d.origin)>2
  if(!d.moved)return
- const fine=d.x-e.clientX>52
+ const fine=DeskUI.left?e.clientX-d.x>52:d.x-e.clientX>52
  d.frac=clamp(d.frac+(fine ? .15 : 1)*(d.y-e.clientY)/Math.max(110,$('track').clientHeight));d.y=e.clientY
  changeSize(sizeFromFraction(d.frac,d.lo,d.hi))
  if(fine){hint();$('sizeValue').textContent+=' · 미세 조절'}
@@ -187,12 +197,14 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)fx.stop()})
 window.addEventListener('pagehide',fx.stop)
 window.addEventListener('touchend',fx.releaseGesture,{passive:true})
 function selectTool(i){
+ if(doc)DeskUI.beforeTool(i)
+ if(i!==5||activeNib!=="water")loadedPaint=null
  if(down)cancel()
  fx.stop();setPicking(false)
  if(magic)endMagic()
  tool=i;names.forEach((_,k)=>{$('tool'+k).classList.toggle('active',i===k);$('tool'+k).setAttribute('aria-pressed',i===k)})
  $('sizeHint').hidden=true
- $('toolTitle').textContent=i===5?penName():titles[i];$('ranges').replaceChildren();$('bucketHelp').hidden=i!==6;$('reset').hidden=i===6
+ $('toolTitle').textContent=i===5?penName():titles[i];$('ranges').replaceChildren();$('bucketHelp').hidden=$('bucketSettings').hidden=i!==6;$('reset').hidden=i===6
  if(i===6&&!color)setColor(lastInk)
  $('auto').disabled=!!doc?.manual||i===6
  ;['크기','점도','튐 정도','누르는 힘'].slice(0,i===6?0:i>=4?1:4).forEach((s,j)=>$('ranges').append(range('r'+j,s,settings[i][j],j?0:minWidth(i),j?100:Math.max(settings[i][0],sizeLimit()),j?'%':' px',v=>{
@@ -200,7 +212,7 @@ function selectTool(i){
   settings[i][j]=v;if(!j){updateSize();hint()}
   hearChange()
  })))
- showFamily(i);panel()
+ showFamily(i);panel();syncInk()
 }
 names.forEach((_,i)=>on('tool'+i,()=>{
  if(down||sizeDrag)return
@@ -208,7 +220,7 @@ names.forEach((_,i)=>on('tool'+i,()=>{
  if(i===5){openBrushes();return}
  if(tool===i){const tab=i===6?'color':'settings';drawer(!document.body.classList.contains('expanded')||panelTab!==tab,tab);return}
  selectTool(i)
- if(i===6){drawer(true,'color');note(doc?.layers.active?sheetTitle(doc.layers.active)+' 층에 그린 선 안쪽을 톡!':'색을 고르고 선 안쪽을 톡!',1800)}
+ if(i===6){drawer(true,'color');note('선 안쪽을 톡! · 설정에서 틈새를 조절해요.',1800)}
  else drawer(i<4,'settings')
  }));selectTool(5)
 on('writeTab',()=>{selectTool(5);drawer(false)})
@@ -227,16 +239,21 @@ on('reset',()=>{
  }
  save();note('도구 설정을 복원했어요')
 })
-const inkNames=['먹색','하양','갈색','빨강','주황','노랑','연두','초록','청록','파랑','남색','보라','분홍','살구','크림','연한 초록','하늘','연보라','회색']
 const palette=['#262b37','#ffffff','#9b6348','#ea4252','#ff863d','#ffcb36','#99ce49','#28ad86','#59d5e1','#389bff','#414bc9','#9856cf','#f15ca9','#ffb2ac','#ffe7ac','#cceba1','#ace3fa','#c7b7fa','#a4a8b3']
 function setColor(c){
+ if(loadedPaint){
+  loadedPaint=null;updateSize()
+  $('toolTitle').textContent=penName()
+  $('tool5').querySelector('span').textContent='붓 종류 ⌄'
+ }
  previousInk=null;$('oldInk').hidden=true
  if((magic==='rainbow'||magic==='starshower')&&c!==color)selectTool(5)
  if(magic.startsWith('stamp')&&c&&c!==color)stampTint=true
  color=c;window.refreshPins?.();if(c){lastInk=c;$('customInk').value=c;$('picker').value=c}
  syncInk();$('auto').classList.toggle('active',!c);$('fixed').classList.toggle('active',!!c)
  $('palette').replaceChildren()
- ;[...palette,null].forEach(v=>{let el=document.createElement('button');el.title=v?inkNames[palette.indexOf(v)]:'사용자 색상';el.setAttribute('aria-label',el.title)
+ ;[...palette,null].forEach(v=>{let el=document.createElement('button');el.title=v?Pigment.label(v):'사용자 색상';el.setAttribute('aria-label',el.title)
+ el.setAttribute('aria-pressed',!!c&&(v===c||(!v&&!palette.includes(c))))
  if(v)el.style.background=v;else el.innerHTML=icon('plus')
  el.classList.toggle('active',!!c&&(v===c||(!v&&!palette.includes(c))))
  el.onclick=()=>{if(!v){$('picker').click();return}setColor(v);drawer(false)}
@@ -273,12 +290,12 @@ function zoom(r,x,y,cx=x,cy=y){
 on('fit',layout);on('percent',layout)
 ;['less','more'].forEach((id,i)=>on(id,()=>zoom(i?1.25:.8,tx+paint.w*scale/2,ty+paint.h*scale/2)))
 stage.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.002),e.clientX-stage.getBoundingClientRect().left,e.clientY-stage.getBoundingClientRect().top)},{passive:false})
-window.onresize=()=>{if(paint){cancel();layout()}}
+window.onresize=()=>{if(paint){cancel();finish();refit()}}
 function grid(){
- $('cells').textContent=paint.nx+' × '+paint.ny+' 격자';$('mesh').style.backgroundSize=100/paint.nx+'% '+100/paint.ny+'%';$('mesh').style.display=showGrid?'block':'none';$('grid').classList.toggle('on',showGrid)
+ $('cells').textContent=paint.nx+' × '+paint.ny+' 격자';$('mesh').style.backgroundSize=100/paint.nx+'% '+100/paint.ny+'%';$('mesh').style.display=showGrid?'block':'none';$('grid').classList.toggle('on',showGrid);$('grid').setAttribute('aria-pressed',showGrid)
 }
 on('grid',()=>{showGrid=!showGrid;grid()})
-function original(v){compare=v;$('axis').hidden=v;$('guide').style.display=v?'block':'none';$('compare').classList.toggle('on',v);if(v)note('원본 비교 중 · 다시 누르면 작품으로 돌아가요')}
+function original(v){compare=v;$('axis').hidden=v;$('guide').style.display=v?'block':'none';$('compare').classList.toggle('on',v);$('compare').setAttribute('aria-pressed',v);if(v)note('원본 비교 중 · 다시 누르면 작품으로 돌아가요')}
 on('compare',()=>original(!compare))
 let paintedSamples=0
 function controls(){
@@ -290,6 +307,7 @@ function replay(){
  paint.resetAll()
  const trail={}
  for(let list of historyList)for(let p of list){if(p.cols!==cols){paint.setGrid(p.cols);cols=p.cols}paint.impact(p,1,trail)}
+ paint.endSweep?.()
  if(cols!==doc.cols)paint.setGrid(cols=doc.cols);paint.light();controls()
 }
 on('undo',()=>{
@@ -311,7 +329,8 @@ on('redo',()=>{
   else RecentPaint.begin(paint)
   const trail={}
   for(const p of group){if(p.cols!==cols)paint.setGrid(cols=p.cols);paint.impact(p,1,trail)}
-  if(cols!==doc.cols)paint.setGrid(cols=doc.cols)
+  paint.endSweep?.()
+ if(cols!==doc.cols)paint.setGrid(cols=doc.cols)
   if(!RecentPaint.commit(group,true))paint.light()
   historyList.push(group)
   controls();save()
@@ -326,11 +345,12 @@ async function renderSaved(paint,historyList,doc){
  for(const group of historyList)for(const p of group){
   if(p.cols!==cols)paint.setGrid(cols=p.cols)
   paint.impact(p,1,trail)
-  if(((++n&31)===0||p.r>160)&&performance.now()-since>22){
+  if(((++n&31)===0||p.r>160||p.tool===6)&&performance.now()-since>22){
    if(dialog.open)heading.textContent='그림을 펼치는 중 · '+n.toLocaleString()+'점'
    await new Promise(r=>setTimeout(r,0));since=performance.now()
   }
  }
+ paint.endSweep?.()
  if(cols!==doc.cols)paint.setGrid(cols=doc.cols)
  heading.textContent=title
  paint.light()
@@ -355,12 +375,18 @@ function load(src){
 function sample(name){
  return {title:name==='rabbit'?'토끼의 꿈':'초록빛 미소',src:name+'.webp',ref:name+'-art.webp',mode:'ref',paper:'#efe7d7',cols:60}
 }
-async function install(data,actions=[]){
+async function install(data,actions=[],undone=[]){
  // Prepare the entire work offscreen. A bad image, brush or replay must
  // leave the current paint buffers, desk, undo history and journal intact.
  if(data.src.startsWith('data:'))embeddedImage(data.src)
  const [img,ref]=await Promise.all([load(data.src),data.ref?load(data.ref):null])
  const ratio=2048/Math.max(img.width,img.height),w=Math.max(1,Math.round(img.width*ratio)),h=Math.max(1,Math.round(img.height*ratio))
+ for(const g of undone){
+  const rec=g[0]?.region
+  if(!rec)continue
+  if(rec.w!==w||rec.h!==h)throw Error('복원 크기가 달라요.')
+  FillRecord.scan(rec)
+ }
  const guide=canvas(w,h),next=new Paint(canvas(w,h),w,h,pixels(img,w,h,guide))
  if(data.cols!==60)next.setGrid(data.cols)
  next.tips=data.tips;next.layers=data.layers??{active:0,show:[true,true],locked:[false,false],opacity:100}
@@ -376,6 +402,7 @@ async function install(data,actions=[]){
  guide.width=guide.height=1
  RecentPaint.clear();Journal.begin()
  if(magic)endMagic()
+ DeskUI.reset()
  if(activeNib==='custom'){
   nibSizes.custom=settings[5][0];activeNib='pencil';settings[5][0]=nibSizes.pencil
  }
@@ -424,8 +451,13 @@ function storageStatus(failed,reason='자동 저장이 안 돼요. 저장에서 
  $('album').classList.toggle('warn',failed)
  control.title=failed?'자동 저장 실패 · 작품 파일로 저장':'작품 저장'
  control.setAttribute('aria-label',control.title)
+ DeskUI.status()
 }
-function save(){return Journal.saveNow()}
+function save(){
+ const job=Journal.saveNow()
+ DeskUI.track(job)
+ return job
+}
 function blankSheet(){
  const width=stage.clientWidth||1024,height=stage.clientHeight||768,ratio=Math.min(1,2048/Math.max(width,height))
  const c=canvas(Math.max(1,Math.round(width*ratio)),Math.max(1,Math.round(height*ratio))),ctx=c.getContext('2d')
@@ -446,6 +478,7 @@ async function start(){
    req.onsuccess=()=>closed?req.result.close():resolve(req.result)
   }),5500,'저장소 열기 시간 초과')
   db=connection
+  db.onclose=()=>{if(db===connection)stopStorage('저장소 연결이 끊겼어요. 작품 파일로 먼저 저장해 주세요.')}
   db.onversionchange=()=>{if(db===connection)stopStorage('다른 창에서 저장소를 바꿨어요. 파일로 저장하세요.')}
   previous=await within(Journal.loadLast(),12000,'저장된 그림 읽기 시간 초과')
   SavedColors.load().catch(()=>{})
@@ -454,7 +487,7 @@ async function start(){
  }
  if(previous)try{
   const {doc:data,actions,desk}=previous
-  await install(data,actions);if(desk)restoreDesk(desk)
+  await install(data,actions,desk?.future);if(desk)restoreDesk(desk)
   return
  }catch{
   stopStorage('지난 그림을 열지 못해 자동 저장을 멈췄어요. 새 그림은 파일로 저장해 주세요.')
@@ -468,6 +501,7 @@ function pair(){
  let [a,b]=pointers.values();return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
 }
 function rollbackGesture(){
+ paint?.endSweep?.()
  paint?.preview?.close(true)
  if(!down?.list.length){RecentPaint.stop();return}
  RecentPaint.commit(down.list)
@@ -479,7 +513,14 @@ function cancel(){
  rollbackGesture()
  down=null;pinch=null;pointers.clear();$('cursor').style.display='none'
 }
-function force(){return strength(clamp(Math.max(down.pressure,.10+(performance.now()-down.time)/930)))}
+function penStrength(){
+ // Contact duration drives impact play, never a freehand brush.
+ return strength(down.input?.value??.55)
+}
+function force(){
+ if(tool===5&&!isShape()&&!isTrail())return penStrength()
+ return strength(clamp(Math.max(down.pressure,.10+(performance.now()-down.time)/930)))
+}
 function movingSound(dist,power){
  if(down.released)return
  const now=performance.now()
@@ -495,7 +536,7 @@ function ring(){
  if(!down||down.list.length||tool===6)return;
  let cursor=$('cursor'),f=force(),d=radius(f)*scale*2;
  Object.assign(cursor.style,{display:'block',left:down.start.x*scale+'px',top:down.start.y*scale+'px',width:d+'px',height:d+'px',background:tool===4?'transparent':'conic-gradient(#ff935c77 '+f*360+'deg,transparent 0)'})
- if(f<1&&tool!==4)requestAnimationFrame(ring)
+ if(f<1&&tool!==4&&(tool!==5||isTrail()))requestAnimationFrame(ring)
 }
 function point(pt,a,power,drag=false){
  return {...pt,a,tool,power,cols,layer:doc.layers.active,r:radius(power)*(drag&&tool===0?.73:1),vis:settings[tool][1]/100,splash:settings[tool][2]/100,seed:Math.floor(Math.random()*4294967296),color:color?hex(color):null}
@@ -522,6 +563,7 @@ stage.onpointerdown=e=>{
  e.preventDefault();if(!paint||e.button!==0||sizeDrag||switching||document.body.classList.contains('busy'))return
  // A touch arriving while a pen is down is usually the heel of a hand.
  // Do not enter pinch mode or cancel the in-progress pen stroke.
+ if(PenInput.ignore(e)||SmartBucket.active)return
  if(down?.pencil&&e.pointerType==='touch')return
  if(e.pointerType==='pen'&&pointers.size&&!down?.pencil)cancel()
  $('sizeHint').hidden=true;finish()
@@ -532,6 +574,8 @@ stage.onpointerdown=e=>{
   rollbackGesture()
   $('shapeGuide').setAttribute('hidden','');down=null;$('cursor').style.display='none';pinch=pair();return
  }
+ // Keep this contact for two-finger zoom, without starting a stroke.
+ if(PenInput.mode==='hand'&&e.pointerType==='touch')return
  let start=loc(pt)
  if(compare){original(false);return}
  if(start.x<0||start.x>=paint.w||start.y<0||start.y>=paint.h)return
@@ -553,12 +597,18 @@ stage.onpointerdown=e=>{
  fx.stop();fx.unlock();atPoint(start)
  RecentPaint.begin(paint)
  if(tool===4||tool===5)paint.preview=new StrokePreview(paint)
- down={time:performance.now(),start,last:start,pencil:e.pointerType==='pen',pressure:e.pointerType==='pen'?e.pressure||0:0,list:[]};if(isShape())previewShape(start);else ring()
+ down={time:performance.now(),start,last:start,pencil:e.pointerType==='pen',input:PenInput.begin(e),pressure:0,list:[]}
+ down.pressure=down.input.value??0
+ if(isShape())previewShape(start);else ring()
 }
 stage.onpointermove=e=>{
  if(!pointers.has(e.pointerId))return
  const bounds=stage.getBoundingClientRect()
  const pt={x:e.clientX-bounds.left,y:e.clientY-bounds.top}
+ if(PenInput.mode==='hand'&&e.pointerType==='touch'&&pointers.size===1){
+  const prev=pointers.get(e.pointerId)
+  tx+=pt.x-prev.x;ty+=pt.y-prev.y;position()
+ }
  pointers.set(e.pointerId,pt)
  if(pointers.size>=2&&pinch){
   let mid=pair();zoom(mid.d/pinch.d,pinch.x,pinch.y,mid.x,mid.y);pinch=mid;return
@@ -566,13 +616,13 @@ stage.onpointermove=e=>{
  if(!down)return
  // Preserve a fast curve between browser events. Bound work per event and
  // always take the actual endpoint, including on a browser without this API.
- if(down.pencil&&!down.released&&tool===5&&!magic&&!isShape()&&activeNib!=='custom'&&settings[5][0]<=100){
+ if(down.pencil&&!down.released&&(tool===4||tool===5&&!magic&&!isShape()&&activeNib!=='custom')){
   let samples
   try{samples=e.getCoalescedEvents?.()}catch{}
   if(samples?.length){
    const last=samples[samples.length-1]
    const n=samples.length-Number(last.clientX===e.clientX&&last.clientY===e.clientY)
-   const take=Math.min(n,5)
+   const take=Math.min(n,settings[tool][0]>100?2:5)
    for(let i=0;i<take;i++){
     const sample=samples[Math.floor((i+.5)*n/take)]
     moveSample(sample,{x:sample.clientX-bounds.left,y:sample.clientY-bounds.top})
@@ -586,13 +636,16 @@ function moveSample(e,pt){
   if(!down.limit)note('아주 긴 선이에요. 손을 뗐다가 이어 그려 주세요.',4100)
   down.limit=true;return
  }
- if(e.pointerType==='pen')down.pressure=Math.max(down.pressure,e.pressure||0)
+ if(down.pencil&&!down.released){
+  PenInput.update(down.input,e)
+  down.pressure=Math.max(down.pressure,down.input.value??0)
+ }
  if(tool===6||magic.startsWith('stamp')&&!stampTrail)return
  if(isShape()){previewShape(loc(pt));return}
  let q=loc(pt),dx=q.x-down.last.x,dy=q.y-down.last.y,dist=Math.hypot(dx,dy)
  if(q.x<0||q.x>=paint.w||q.y<0||q.y>=paint.h||(tool<4&&dist*scale<5&&!down.list.length))return
  if(tool!==4)atPoint(q)
- let power=strength(e.pointerType==='pen'?clamp(e.pressure||down.pressure,.11,1):Math.min(.65,.22+(performance.now()-down.time)/2400))
+ let power=tool===5&&!isTrail()?penStrength():strength(down.input.value??Math.min(.65,.22+(performance.now()-down.time)/2400))
  if(tool===5){
   // Avoid re-rasterising a large disk for every sub-pixel move.
   // Each kept sample still draws the entire segment and the release joins the end.
@@ -633,7 +686,7 @@ stage.onpointerup=e=>{
  if(!pointers.has(e.pointerId))return
  fx.endStroke()
  if(down&&pointers.has(e.pointerId)){
-  if(!down.sounded)fx.play(currentVoice(),soundParams(force()))
+  if(tool!==6&&!down.sounded)fx.play(currentVoice(),soundParams(force()))
   down.released=true
  }
  if(tool===4&&down)stage.onpointermove(e)
@@ -642,16 +695,21 @@ stage.onpointerup=e=>{
   stage.onpointermove(e)
   const gap=Math.hypot(down.start.x-down.last.x,down.start.y-down.last.y)
   if(gap>0&&gap*scale<5&&down.far&&!isTrail()&&activeNib!=='custom'){
-   drawPen(down.start,0,down.last)
+   drawPen(down.start,penStrength(),down.last)
   }
  }
  if(isShape()&&down&&pointers.has(e.pointerId))commitShape(loc(coords(e)))
  if(!pointers.delete(e.pointerId))return
  if(pointers.size<2)pinch=null
+ else if(pinch)pinch=pair()
  if(!down)return
  $('cursor').style.display='none'
+ if(tool===6){
+  const p=point(down.start,0,.5)
+  RecentPaint.stop();down=null;SmartBucket.start(p);return
+ }
  if(!down.list.length&&tool===5)drawPen(down.start,force())
- paint.preview?.close()
+ paint.preview?.close();paint.endSweep?.()
  if(!down.list.length&&tool===5){RecentPaint.stop();down=null;return}
  if(!down.list.length){let p=point(down.start,-.76+(Math.random()-.5)*.54,force());down.list.push(p);strike(p)}
  paintedSamples+=down.list.length;RecentPaint.commit(down.list);historyList.push(down.list);future=[];down=null;controls();save();drawer(false)
@@ -667,11 +725,13 @@ for(let event of ['contextmenu','dragstart','selectstart','gesturestart','gestur
 }
 document.addEventListener('touchmove',e=>{if(!e.target.closest('dialog,aside')||e.touches.length>1)e.preventDefault()},{passive:false})
 document.addEventListener('keydown',e=>{
- if(dialog.open||document.body.classList.contains('busy')||switching)return
+ if(document.getElementById("paintLab")?.open||SmartBucket.active||dialog.open||document.body.classList.contains('busy')||switching||e.isComposing||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'&&!down&&!sizeDrag){e.preventDefault();saveWork();return}
  if(e.key==='Escape'){setPicking(false);original(false);drawer(false)}
 })
 function modal(title,html){
+ DeskUI.disposePanel?.()
  setPicking(false)
  $('backHub').hidden=true
  finish();cancel();drawer(false);$('heading').textContent=title;$('content').innerHTML=html;
@@ -739,7 +799,7 @@ async function readPicture(input,outline){
 $('file').onchange=e=>readPicture(e.target,false)
 $('outlineFile').onchange=e=>readPicture(e.target,true)
 function blankSetup(){
- modal('빈 캔버스','<label class="row">화면 비율<select id="aspect"><option value="screen">화면 가득</option><option value="4/3">가로 4:3</option><option value="3/4">세로 3:4</option><option value="1/1">정사각형</option></select></label><label class="customInk">바탕색<input type="color" id="paperInk" value="#fffaf0"></label><p>화면 가득은 지금 보이는 작업 공간에 맞춰요. 오른쪽 동그라미를 누르면 색을 바꿀 수 있어요.</p><button class="primary" id="createBlank">작품 시작</button>')
+ modal('빈 캔버스','<label class="row">화면 비율<select id="aspect"><option value="screen">화면 가득</option><option value="4/3">가로 4:3</option><option value="3/4">세로 3:4</option><option value="1/1">정사각형</option></select></label><label class="customInk">바탕색<input type="color" id="paperInk" value="#fffaf0"></label><p>화면 가득은 지금 보이는 작업 공간에 맞춰요. 도구 막대의 동그라미를 누르면 색을 바꿀 수 있어요.</p><button class="primary" id="createBlank">작품 시작</button>')
  on('createBlank',async()=>{
  let [w,h]=$('aspect').value==='screen'?[stage.clientWidth,stage.clientHeight]:$('aspect').value.split('/').map(Number),paper=$('paperInk').value,c=canvas(w,h);let ctx=c.getContext('2d');ctx.fillStyle=paper;ctx.fillRect(0,0,w,h)
  $('createBlank').disabled=true
@@ -778,7 +838,9 @@ function setup(data,fresh){
   }
   $('content').append(cut)
  }
- swatches();mode.onchange=refresh;refresh();load(data.src).then(img=>{image=img;if(preview.isConnected)refresh()})
+ swatches();mode.onchange=refresh;refresh();load(data.src).then(img=>{image=img;if(preview.isConnected)refresh()}).catch(()=>{
+  if(preview.isConnected&&dialog.open)desc.textContent='미리보기를 준비할 수 없어요. 다른 사진을 선택해 주세요.'
+ })
  on('apply',async()=>{
   dialog.classList.add('working');$('apply').disabled=true;$('apply').textContent='캔버스 준비 중…'
   await new Promise(r=>setTimeout(r,35))
@@ -794,7 +856,7 @@ on('sourceBtn',()=>{
  $('density').append(range('densityInput','긴 쪽 격자 수',cols,12,180,'칸',v=>value=v))
  on('changeGrid',()=>{paint.setGrid(cols=doc.cols=value);grid();save();dialog.close();note($('cells').textContent+' 적용')});on('replace',gallery)
 })
-on('help',()=>modal('작업실 사용법 · v14.4','<p>위쪽 도구함에서 붓, 그림 놀이, 편집, 저장을 바로 열어요. 스피커를 누르면 소리가 꺼지고, 도구함에서 전체 음량과 도구별 소리를 조절할 수 있어요.</p><p>신기한 펜에서 레인보우 스타샤워와 만다라를 만나요. 별빛은 검은 새 종이에서 시작해요. 새 작품을 누르면 같은 놀이를 계속할 수 있어요. 만다라에서는 오른쪽 톱니를 눌러 새 설정으로 다시 시작해요. 보관을 고르면 내 그림에 남아요. 버리기를 고르면 마지막 보관 이후의 작업만 사라져요. 안내선은 완성 이미지에 남지 않아요.</p><p>도구함 → 선택·이동에서 네모 또는 올가미로 그림을 골라 옮겨요. 레이어에서 새 그림 층을 만들 수 있어요. 사진을 열 때 배경 자동 제거를 선택하면 주인공만 따로 그릴 수 있어요.</p><p>새 작품에서 사진, 빈 캔버스, 색칠 도안을 고르세요. 토끼와 개구리의 예시 완성작은 제공된 이미지예요.</p><p>오른쪽 색을 누르면 팔레트가 열려요. ‘색 추출’을 고른 뒤 그림을 짚으면 같은 색을 쓸 수 있어요. 크기 막대 어디든 잡고 위로 밀면 굵어지고 아래로 밀면 가늘어져요. 아래 왼쪽의 px 숫자를 누르면 굵기를 직접 쓰거나 최대 크기를 바꿀 수 있어요. 오른쪽 막대를 잡고 왼쪽으로 조금 빼서 위아래로 밀면 더 천천히 변해요.</p><p>붓 종류 → 가져오기에서 다른 앱의 붓끝이나 PNG를 불러와요. 시험 칸에 그려 보고 간격과 진하기를 고른 뒤 ‘저장하고 쓰기’를 누르세요. 시험 중인 붓은 앱을 닫기 전에 보관하세요. ‘직접 그리기’로 나만의 붓도 만들 수 있어요. 내 붓은 이 브라우저에 보관해요.</p><p>위쪽 스피커는 전체 효과음을 켜고 꺼요. 그리기에서 ‘붓 종류’를 눌러 연필이나 물감붓을 골라요. 물감 놀이에서는 망치로 물감을 터뜨려요. 망치·나이프·붓·스펀지는 누르는 힘도 바꿀 수 있어요.</p><p>아래 도장에서 모양과 색을 골라요. ‘줄줄이’를 켜고 밀면 여러 개가 찍혀요. 신기한 펜에는 무지개와 별빛, 거품이 있어요. 활동에서 도형을 고르고 끌어서 크기를 정해요. ‘뭐 그릴까?’에서 주제를 고르면 오른쪽 전구로 힌트를 다시 볼 수 있어요. 아래 그리기를 누르면 펜으로 돌아와요. 도안에서는 펜이 처음 닿은 칸에만 그려져요.</p><p>페인트통은 닫힌 선 안쪽을 톡 누르면 색이 차요. 선이 열려 색이 새면 실행 취소하고 틈을 막아 주세요.</p><p>망치는 짧게 탭하면 작게, 길게 눌렀다 떼면 크게 퍼져요. 펜의 필압도 반영해요. 나이프나 붓은 원하는 방향으로 밀어 보세요.</p><p>두 손가락으로 확대하고 이동해요. 상단의 격자 버튼은 색을 가져올 칸을, 그 옆 버튼은 원본 사진을 보여줘요.</p><p>상단 레이어에서 그림이나 꾸미기를 골라요. 지우개와 페인트통은 선택한 층에만 적용돼요. 색칠할 테두리도 같은 층에 그려 주세요. 눈은 숨기기, 자물쇠는 잠그기예요. 실행 취소는 두 층에서 그린 순서대로 작동해요. 내 그림에서 이어 그리거나 사본을 만들어요. 활동의 ‘그린 과정 보기’로 그린 순서를 다시 볼 수 있어요. 저장으로 .impasto 파일을 간직하고 내 그림의 파일 열기에서 다시 열어요. 글씨에서 글을 입력하고 미리보기를 끌어 옮겨요. 레이어에서 다시 고쳐 쓰거나 꾸미기 층에 합쳐요. 합친 뒤 실행 취소하면 다시 편집할 수 있어요. 공유에서 PNG, 투명 PNG, JPG를 골라요.</p><h3>내 그림과 개인 정보</h3><p>그림과 원본 사진은 이 기기의 웹 저장소에 저장돼요. 홈 화면에 설치하기 전에 내 그림의 저장 공간에서 전체 백업을 받아 두세요. 방문 기록과 사이트 데이터를 삭제하면 그림이 사라질 수 있어요. 소중한 그림은 .impasto 파일로도 저장해 두세요. 이 파일에는 원본 사진과 숨긴 층, 사용한 붓 모양이 포함돼요. 공유를 열 때마다 작가 기록은 꺼져요. 켜면 받는 사람이 필명과 작품 ID, 내보낸 시각을 읽을 수 있어요. 서명도 이번 그림에서만 뺄 수 있어요. 별명을 쓰고 공유하기 전에는 어른과 함께 확인해요.</p><button class="primary" id="ok">확인</button>'))
+on('help',()=>DeskUI.help())
 dialog.addEventListener('keydown',e=>{
  if(dialog.classList.contains('working')&&['Enter',' '].includes(e.key))e.preventDefault()
 })
@@ -803,7 +865,9 @@ window.addEventListener('DOMContentLoaded',async()=>{
  document.body.classList.add('busy')
  try{
   await start()
+  DeskUI.status()
   $('startup').hidden=true
+  PaintBridge.receive()
  }catch{
   $('bootStatus').textContent='작업실을 열지 못했어요. 기존 그림은 지우지 않고 다시 시도할 수 있어요.'
  }finally{document.body.classList.remove('busy')}

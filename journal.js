@@ -47,6 +47,8 @@ const Journal=(()=>{
   if(r?.journal!==10)return r
   const uid=r.draft?draftSlot:r.doc.uid
   let asset,revision
+  if(![r.blocks,r.groups,r.ops,r.cursor].every(v=>Number.isSafeInteger(v)&&v>=0)||
+     r.ops>600000||r.groups>r.ops||r.blocks>r.groups||r.cursor>r.groups)throw Error('invalid header')
   const chunks=await transaction(false,s=>{
    if(r.draft){
     const ref=s.get('journal-revision')
@@ -59,10 +61,15 @@ const Journal=(()=>{
   if(r.draft&&revision!==owner)throw Error('stale draft')
   if(!asset||chunks.length!==r.blocks)throw Error('incomplete')
   const lists=[]
+  let remaining=r.ops
   for(const c of chunks){
    const seq=JSON.parse(c)
    if(!Array.isArray(seq)||!seq.length)throw Error('empty block')
-   for(const row of seq)lists.push(StudioFiles.unpack(row,Number.MAX_SAFE_INTEGER))
+   for(const row of seq){
+    if(lists.length>=r.groups)throw Error('extra block')
+    const group=StudioFiles.unpack(row,remaining)
+    remaining-=group.length;lists.push(group)
+   }
   }
   if(lists.length!==r.groups||count(lists)!==r.ops||r.cursor>lists.length)throw Error('incomplete')
   return {doc:{...r.doc,...asset},desk:{...r.desk,future:lists.slice(r.cursor).reverse()},actions:lists.slice(0,r.cursor)}
@@ -86,18 +93,25 @@ const Journal=(()=>{
   // Reusing an earlier whole block is safe only when its immutable groups match.
   for(const block of prior?.blocks||[]){
    if(block.list.length+index>groups.length||!block.list.every((g,i)=>g===groups[index+i]))break
-   if(block.ops<1024&&index+block.list.length<groups.length)break
+   if(!block.sealed&&block.ops<1024&&index+block.list.length<groups.length)break
    index+=block.list.length;ops+=block.ops;bytes+=block.bytes;blocks.push(block)
   }
   while(index<groups.length){
    const head=index
-   let n=0
-   do{n+=groups[index++].length}while(index<groups.length&&n<1024)
+   let n=0,regions=0
+   do{
+    const g=groups[index++]
+    n+=g.length;regions+=g[0]?.region?.data.length||0
+   }while(index<groups.length&&n<1024&&regions<131072)
    const list=groups.slice(head,index)
-   const value=JSON.stringify(list.map(StudioFiles.pack))
+   // A partial block used to repack all its earlier strokes on every tap.
+   // Cache only its short, immutable JSON rows, never a second full history.
+   const tail=prior?.blocks[blocks.length]
+   const rows=list.map((g,i)=>tail?.rows&&tail.list[i]===g?tail.rows[i]:JSON.stringify(StudioFiles.pack(g)))
+   const value='['+rows.join(',')+']'
    values.push([partKey(slot,blocks.length),value])
    const length=new Blob([value]).size
-   blocks.push({list,bytes:length,ops:n});ops+=n;bytes+=length
+   blocks.push({list,bytes:length,ops:n,sealed:regions>=131072,rows:n<1024&&length<512*1024?rows:null});ops+=n;bytes+=length
   }
   const dirty=!prior||prior.src!==src||prior.tipCount!==(tips?.length||0)||prior.tips!==tips
   let assetBytes=prior?.assetBytes
@@ -114,13 +128,22 @@ const Journal=(()=>{
   return new Promise((resolve,reject)=>{
    if(locked||!db)return reject(Error('unavailable'))
    const tx=db.transaction('work','readwrite'),s=tx.objectStore('work'),next=newID()
-   tx.onabort=()=>reject(tx.error||Error('aborted'))
-   tx.oncomplete=()=>{owner=next;resolve()}
+   // A stalled store must not hold the Save or New drawing dialog forever.
+   // Invalidate a timed out transaction before permitting another write.
+   let expired=false
+   const timer=setTimeout(()=>{
+    expired=true
+    try{tx.abort()}catch{}
+    reject(Error('저장 시간이 길어졌어요. 파일로 먼저 저장해 주세요.'))
+   },12000)
+   tx.onabort=()=>{clearTimeout(timer);reject(tx.error||Error('aborted'))}
+   tx.oncomplete=()=>{clearTimeout(timer);owner=next;resolve()}
    const request=s.get('journal-revision')
    request.onsuccess=()=>{
+    if(expired)return
     if(request.result!==owner){locked=true;tx.abort();return}
     try{write(s);s.put(next,'journal-revision')}
-    catch(e){tx.abort();reject(e)}
+    catch(e){clearTimeout(timer);tx.abort();reject(e)}
    }
   })
  }
@@ -167,6 +190,24 @@ const Journal=(()=>{
   await flush()
   try{await store(true)}catch(e){warn(e);throw e}
  }
+ // Store an independent, editable point-in-time copy. The active uid and
+ // 'last' must never be repointed, even if the copy fails halfway through.
+ async function snapshot(title){
+  if(!db||locked)throw Error('이 창에서는 보관할 수 없어요. 작품 파일로 저장해 주세요.')
+  const active=doc
+  await flush()
+  if(doc!==active||locked)throw Error('다른 그림이 열렸어요.')
+  const uid=newID(),tile={...thumbnail(),uid,title}
+  const file=await StudioFiles.encode(projectData(title))
+  if(doc!==active)throw Error('다른 그림이 열렸어요.')
+  try{
+   await guarded(store=>{
+    store.add({portable:file,uid},'piece:'+uid)
+    store.add({...tile,bytes:file.size},'thumb:'+uid)
+   })
+  }catch(e){if(locked)warn(e);throw e}
+  return uid
+ }
  async function preferences(write){
   await flush()
   try{await guarded(write)}catch(e){if(locked)warn(e);throw e}
@@ -180,5 +221,5 @@ const Journal=(()=>{
   })
  }
  const tiles=()=>transaction(false,s=>s.getAll(IDBKeyRange.bound('thumb:','thumb:\uffff')))
- return {info,begin,preferences,saveNow,loadLast,open,archive,remove,tiles,flush,guarded,expand}
+ return {info,begin,snapshot,preferences,saveNow,loadLast,open,archive,remove,tiles,flush,guarded,expand}
 })()
