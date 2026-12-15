@@ -104,7 +104,7 @@ function portableRecord({doc,actions,desk}){
  const data={...doc}
  delete data.uid;delete data.initial
  const state=desk??deskState()
- if(!desk){state.future=[];state.activeNib='pencil';state.tool=5;state.family='draw';state.color='#263247';delete state.toys}
+ if(!desk){delete state.paletteBoard;delete state.paintRecipe;state.future=[];state.activeNib='pencil';state.tool=5;state.family='draw';state.color='#263247';delete state.toys}
  let version=data.tips?.length?4:state.sizeLimits?3:state.toys?2:1
  if(version!==4){
   delete data.tips
@@ -116,6 +116,8 @@ function portableRecord({doc,actions,desk}){
  if(data.rosette||data.starSky)version=8
  if(hasRegion(actions,state.future))version=9
  if(typeof hasPaint==="function"&&hasPaint(actions,state))version=10
+ if(typeof hasPlay==="function"&&hasPlay(actions,state))version=11
+ if(state.paletteBoard||[actions,state.future||[]].some(a=>a.some(g=>g[0]?.band)))version=12
  return {format:'Impasto',version,doc:data,actions,desk:state}
 }
 const Vault=(()=>{
@@ -132,7 +134,7 @@ const Vault=(()=>{
   let entries=[],total=0
   async function volume(){
    const no=files.length+1
-   const blob=await StudioFiles.bundle(entries,tips,colors,no,typeof PaintBridge==="undefined"?[]:await PaintBridge.read())
+   const blob=await StudioFiles.bundle(entries,tips,colors,no,typeof PaintBridge==="undefined"?[]:await PaintBridge.read(),typeof Boards==="undefined"?[]:await Boards.read())
    files.push({name:'Impasto-'+stamp+'-'+String(no).padStart(2,'0')+'.impastobox',blob})
    entries=[];total=0
   }
@@ -159,11 +161,11 @@ const Vault=(()=>{
   const tips=brushRack.items.slice(),colors=SavedColors.get()
   for(const t of data.tips)if(!tips.some(x=>Tips.same(x,t)))tips.push(t)
   for(const c of data.colors)if(!colors.includes(c))colors.push(c)
-  return {tips,colors,paints:data.paints||[]}
+  return {tips,colors,paints:data.paints||[],boards:data.boards||[]}
  }
  async function restore(entries,prefs){
   await Journal.flush()
-  if(prefs&&(prefs.tips.length>48||prefs.colors.length>12))throw Error('내 붓이나 내 색이 가득 찼어요.')
+  if(prefs&&(prefs.tips.length>48||prefs.colors.length>12||prefs.paints?.length>120||prefs.boards?.length&&!Boards.check(prefs.boards)))throw Error('내 붓이나 내 색이 가득 찼어요.')
   const items=entries.map(({title,src,file})=>({file,tile:{title,src,uid:newID(),time:Date.now(),bytes:file.size}}))
   // A failed write rolls back the complete volume, including its preferences.
   await Journal.guarded(s=>{
@@ -175,6 +177,7 @@ const Vault=(()=>{
     s.put(prefs.tips,'brush-shelf-v1')
     s.put(prefs.colors,'palette-v1')
     if(prefs.paints?.length)s.put(prefs.paints,'paint-shelf-v1')
+    if(prefs.boards?.length)s.put(prefs.boards,Boards.key)
    }
   })
   if(prefs){
@@ -184,20 +187,32 @@ const Vault=(()=>{
  }
  return {catalog,exportAll,merge,restore}
 })()
+async function mergeCollection(data){
+  const prefs=Vault.merge(data)
+  if(prefs.paints.length){
+   const list=await PaintBridge.read()
+   for(const r of prefs.paints)if(!list.some(p=>JSON.stringify(p)===JSON.stringify(r)))list.push(r)
+   prefs.paints=list
+  }
+  if(prefs.boards.length){
+   const list=await Boards.read()
+   for(const b of prefs.boards){
+    if(list.some(a=>JSON.stringify(a)===JSON.stringify(b)))continue
+    list.push(list.some(a=>a.id===b.id)?{...b,id:newID()}:b)
+   }
+   prefs.boards=list
+  }
+  return prefs
+}
 async function showRestore(file){
  modal('백업 확인 중','<p role="status" id="vaultProgress">그림을 하나씩 확인하고 있어요.</p>')
  const done=busyDialog()
  try{
   const data=await StudioFiles.inspect(file,(i,n)=>$('vaultProgress').textContent='그림 '+i+' / '+n+' 확인 중')
   await preferencesReady()
-  const {entries}=data,prefs=Vault.merge(data)
-  if(prefs.paints.length){
-   const list=await PaintBridge.read()
-   for(const r of prefs.paints)if(!list.some(p=>JSON.stringify(p)===JSON.stringify(r)))list.push(r)
-   prefs.paints=list
-  }
-  const full=prefs.paints.length>120||prefs.tips.length>48||prefs.colors.length>12
-  modal('옮겨 올 그림 고르기','<div class="restoreList"><div class="row"><strong id="selection"></strong><button id="selectAll">모두 해제</button></div><div id="fileRows"></div><label class="addPrefs"><input type="checkbox" id="addPrefs">내 붓과 내 색, 물감도 함께 담기</label><p role="status" id="recoverStatus"></p></div><button id="recover" class="primary">사본으로 가져오기</button><button id="cancelRestore">취소</button>')
+  const {entries}=data,prefs=await mergeCollection(data)
+  const full=(prefs.boards.length&&!Boards.fits(prefs.boards))||prefs.paints.length>120||prefs.tips.length>48||prefs.colors.length>12
+  modal('옮겨 올 그림 고르기','<div class="restoreList"><div class="row"><strong id="selection"></strong><button id="selectAll">모두 해제</button></div><div id="fileRows"></div><label class="addPrefs"><input type="checkbox" id="addPrefs">내 붓과 내 색, 물감과 물감판 함께 담기</label><p role="status" id="recoverStatus"></p></div><button id="recover" class="primary">사본으로 가져오기</button><button id="cancelRestore">취소</button>')
   const check=$('addPrefs'),status=$('recoverStatus'),submit=$('recover')
   check.checked=!full;check.disabled=full
   const rows=entries.map(entry=>{
@@ -222,7 +237,7 @@ async function showRestore(file){
    const unlock=busyDialog(),selected=entries.filter((_,i)=>rows[i].checked)
    try{
     if(check.checked)await preferencesReady()
-    await Vault.restore(selected,check.checked?Vault.merge(data):null)
+    await Vault.restore(selected,check.checked?await mergeCollection(data):null)
     modal('가져왔어요','<p>선택한 그림 '+selected.length+'점을 사본으로 보관했어요. 내 그림에서 골라 이어 그릴 수 있어요.</p><button class="primary" id="seeAlbum">내 그림 보기</button><button id="oneMore">다른 묶음 열기</button>')
     on('seeAlbum',openAlbum);on('oneMore',()=>$('boxFile').click())
    }catch(e){status.textContent=storageMessage(e,'가져오지 못했어요. 기존 그림은 그대로 있어요. 다른 창과 남은 공간을 확인해 주세요.')}

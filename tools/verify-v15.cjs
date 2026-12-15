@@ -96,7 +96,7 @@ async function exercise(){
  await start();assert.equal(id,doc.uid);assert.equal(magic,'box');assert.equal(historyList.length,n)
  assert($('resumeTool').hidden)
  console.log('PASS duplicate keeps selected tool, redo, layer contents and restart, isolated from both saved versions')
- click('help');assert.equal($('heading').textContent,'작업실 사용법 · v16.7.1')
+ click('help');assert.equal($('heading').textContent,'작업실 사용법 · v16.9')
  assert.equal(($('content').innerHTML.match(/<summary>/g)||[]).length,11);click('close')
  const pack=StudioFiles.pack
  let packs=0

@@ -777,7 +777,7 @@ class Paint {
   }
  }
  // A curved deposit with a rolled lip, ridged centre and bristle channels.
- stroke(x,y,a,len,r,c,thick,rand,kind=0,opacity=1,coat=null){
+ stroke(x,y,a,len,r,c,thick,rand,kind=0,opacity=1,coat=null,zone=0){
   if(coat){opacity*=coat.opacity;thick*=coat.height}
   this.flat=false
   let u=Math.cos(a),v=Math.sin(a),curl=(rand()-.5)*.6,phase=rand()*6.28,tilt=rand()-.5;
@@ -796,6 +796,7 @@ class Paint {
     let edge=1-Math.abs(s)/width;
     if(!(edge>0))continue
     let k=py*this.w+px,idx=k*4;
+    if(zone&&this.zones&&this.zones[k]!==zone)continue
     let g=brush?Math.sin(s*r*1.8+phase+f*2):Math.sin(21*s+phase+3*f);
     let grain=(((px*73856093)^(py*19349663))&255)/255-.5,amount=clamp(edge*r*.8)*opacity;
     let lip=Math.max(0,1-Math.abs(edge-.125)*7);
@@ -1065,6 +1066,34 @@ class Paint {
    }else span(j,l,r,a,core?b:a)
   }
  }
+ bandStroke(p){
+  const {from,x,y}=p,dx=x-from.x,dy=y-from.y,L=Math.hypot(dx,dy)
+  const u=L?dx/L:Math.cos(p.a),v=L?dy/L:Math.sin(p.a)
+  const knife=p.tool===1,width=knife?.46:.57,extent=Math.max(p.r,p.r0)*width+1
+  const state=sweepFor(this,p.begin),coat=p.recipe?paintCoat({...p,a:Math.atan2(v,u)}):null
+  const c=p.color||this.sample(x,y),start=p.startInk||this.sample(from.x,from.y)
+  const left=Math.max(0,Math.floor(Math.min(x,from.x)-extent)),right=Math.min(this.w,Math.ceil(Math.max(x,from.x)+extent))
+  const top=Math.max(0,Math.floor(Math.min(y,from.y)-extent)),bottom=Math.min(this.h,Math.ceil(Math.max(y,from.y)+extent))
+  for(let j=top;j<bottom;j++)for(let i=left;i<right;i++){
+   const k=j*this.w+i
+   if(this.zones&&(!p.zone||p.zone!==this.zones[k]))continue
+   const ax=i-from.x,ay=j-from.y,t=L?clamp((ax*u+ay*v)/L):1
+   const radius=width*(p.r0+t*(p.r-p.r0)),side=ay*u-ax*v
+   const depth=radius+.5-Math.hypot(ax-t*dx,ay-t*dy)
+   if(depth<=0||!useSegment(state,i,j,k,depth))continue
+   const grain=knife?Math.exp(-((side-radius*.83)**2)/2):.5+.27*Math.sin(side*1.91)+.23*Math.cos(side*2.62)
+   const opacity=clamp(depth)*(coat?.opacity??1)*(knife?.98:.84+.16*grain)
+   const height=(.5+p.vis*1.6)*(2+p.power*6)*Math.min(1,radius/15)*(coat?.height??1)
+   const blend=coat?.split?coat.blend(x-v*side,y+u*side):0
+   for(let m=0;m<3;m++){
+    const tone=coat?.split?coat.first[m]+coat.delta[m]*blend:start[m]+(c[m]-start[m])*t
+    this.rgb[k*4+m]+=(tone-this.rgb[k*4+m])*opacity
+   }
+   this.rgb[k*4+3]+=(255-this.rgb[k*4+3])*opacity
+   this.z[k]+=(height*(knife?.5+.48*grain:.44+.23*grain)*clamp(depth/2)-this.z[k])*opacity
+   if(opacity>.23)this.ink[k]=1
+  }
+ }
  impact(p,growth=1,preview){
   // A replay may span several strokes. Any intervening edit invalidates
   // the previous disk, even if the next eraser has the same radius.
@@ -1075,6 +1104,7 @@ class Paint {
   if(p.tool===6){this.surface(p.layer).fill(p,this);return}
   if(!this.transparent&&typeof RecentPaint!=='undefined')RecentPaint.capture(this,p)
   if(p.layer&&!this.transparent)return this.surface(p.layer).impact(p,growth,preview)
+  if(p.band)return this.bandStroke(p)
   if(p.tip!==undefined){Tips.dab(this,p);return}
   if(p.clear){this.resetSheet();return}
   if(p.shape){this.shape(p);return}
@@ -1260,7 +1290,7 @@ class Paint {
   const coat=p.recipe?paintCoat(p):null
   let main=color||this.sample(x,y)
   let pigment=(u,v)=>{
-   let local=color||this.sample(u,v),tone=.87+.25*rand()
+   let local=p.playInk?p.playInk[4+3*clamp(Math.round((v-y)/(.65*r)),-1,1)+clamp(Math.round((u-x)/(.65*r)),-1,1)]:color||this.sample(u,v),tone=.87+.25*rand()
    return local.map((n,i)=>(n*.66+main[i]*.34)*tone)
   }
   if(tool===0){
@@ -1268,23 +1298,23 @@ class Paint {
    for(let i=0;i<n;i++){
     let dir=phi+tau*(i+rand()*.73)/n,dist=R*(.53+rand()*.45+spread*rand()**2*2.25)
     let u=Math.cos(dir),v=Math.sin(dir)
-    this.stroke(x-R*u*.13,y-R*v*.13,dir,dist,R*(.12+rand()*.28),pigment(x+u*r*.53,y+v*r*.53),H*(.45+rand()*.65),rand,rand()<.4?1:0,1,coat)
+    this.stroke(x-R*u*.13,y-R*v*.13,dir,dist,R*(.12+rand()*.28),pigment(x+u*r*.53,y+v*r*.53),H*(.45+rand()*.65),rand,rand()<.4?1:0,1,coat,p.zone)
    }
-   this.stroke(x-R*.68*Math.cos(a),y-R*.68*Math.sin(a),a,R*1.38,R*.69,main,H*.76,rand,0,1,coat)
+   this.stroke(x-R*.68*Math.cos(a),y-R*.68*Math.sin(a),a,R*1.38,R*.69,main,H*.76,rand,0,1,coat,p.zone)
   }else if(tool===3){
    for(let i=0;i<95;i++){
     let angle=rand()*tau,d=Math.sqrt(rand())*R,xx=x+Math.cos(angle)*d,yy=y+Math.sin(angle)*d,w=(.025+rand()*.13)*R
-    this.stroke(xx-w,yy,0,w*2,w*.87,pigment(xx,yy),H*(.21+rand()*.42),rand,3,.85,coat)
+    this.stroke(xx-w,yy,0,w*2,w*.87,pigment(xx,yy),H*(.21+rand()*.42),rand,3,.85,coat,p.zone)
    }
   }else{
    let u=Math.cos(a),v=Math.sin(a);
-   this.stroke(x-u*R*.88,y-v*R*.88,a,2*R,R*(tool===1?.46:.57),main,H,rand,tool,1,coat)
+   this.stroke(x-u*R*.88,y-v*R*.88,a,2*R,R*(tool===1?.46:.57),main,H,rand,tool,1,coat,p.zone)
   }
   let count=spread*(tool===0?50:tool===3?28:12)*(power+.3)
   for(let i=0;i<count;i++){
    let dir=tool===1||tool===2?a+(rand()-.5)*1.7:tau*rand(),d=R*(.65+spread*(.4+rand()*2.1)),s=R*(.014+rand()**3*.066);
    let xx=x+Math.cos(dir)*d,yy=y+Math.sin(dir)*d;
-   this.stroke(xx,yy,dir,s*(2+rand()**3*6),s,pigment(xx,yy),Math.min(s*1.3,H*.6),rand,3,1,coat)
+   this.stroke(xx,yy,dir,s*(2+rand()**3*6),s,pigment(xx,yy),Math.min(s*1.3,H*.6),rand,3,1,coat,p.zone)
   }
  }
  // Reuse these padded bands for relighting and the undo cache. A short
@@ -1785,7 +1815,8 @@ const paintFill=Float32Array.from({length:4097},(_,i)=>.32*(i/4096)**100)
 // at display resolution. Neither the view's dimensions nor the animation affect scoring.
 function pigmentBoard(view,config,quality=1){
  const low=typeof navigator!=='undefined'&&(navigator.deviceMemory<=2||navigator.hardwareConcurrency<=2)
- const W=low?224:352,H=W*9/16,N=W*H
+ const fast=typeof navigator!=='undefined'&&navigator.hardwareConcurrency>=8&&navigator.deviceMemory>=8
+ const W=low?224:quality!==1?352:fast?704:528,H=W*9/16,N=W*H
  const ctx=view.getContext('2d'),z=new Float32Array(N),sx=z.slice(),sy=z.slice(),vx=z.slice(),vy=z.slice()
  const rgb=new Float32Array(N*3),mask=z.slice(),stepMap=z.slice()
  let field=new Float32Array(N*8),next=field.slice(),frame=0,ticks=0,still=false,slow=0
@@ -1799,7 +1830,7 @@ function pigmentBoard(view,config,quality=1){
   // Keep pigment mass and hit testing independent of display density.
   // Normal mode keeps a full-resolution surface on low-power devices too.
   const high=quality===1
-  const target=high?clamp(Math.ceil(w*Math.max(2.5,dpr)),1280,2560):clamp(Math.ceil(w*Math.max(1.5,dpr)),768,1600)
+  const target=high?clamp(Math.ceil(w*Math.max(2.5,dpr)),1280,fast?3840:2560):clamp(Math.ceil(w*Math.max(1.5,dpr)),768,1600)
   const live=high?(slow>=2||low?768:1280):(slow>=2||low?512:800)
   const width=16*Math.ceil((moving?Math.min(target,live):target)/16)
   if(!image||width!==view.width){
@@ -1810,14 +1841,14 @@ function pigmentBoard(view,config,quality=1){
  // Sample pigment mass in a small circular contact area. Read the field
  // before gloss, relief and paper transparency. Normalized coordinates
  // remain aligned when the drawing buffer or viewport changes size.
- function sample(u,v){
+ function sample(u,v,reach=.009){
   if(!(u>=0&&u<=1&&v>=0&&v<=1))return null
   const x=u*W-.5,y=v*H-.5,i=Math.floor(x),j=Math.floor(y)
   if(i<0||j<0||i>=W-1||j>=H-1)return null
   const k=i+j*W,a=x-i,b=y-j
   const height=(1-b)*((1-a)*z[k]+a*z[k+1])+b*((1-a)*z[k+W]+a*z[k+W+1])
   if(height<.043)return null
-  const q=Array(8).fill(0),rad=.009*W
+  const q=Array(8).fill(0),rad=reach*W
   for(let row=Math.max(0,Math.ceil(y-rad));row<=Math.min(H-1,y+rad);row++){
    for(let col=Math.max(0,Math.ceil(x-rad));col<=Math.min(W-1,x+rad);col++){
     const weight=1-((x-col)**2+(y-row)**2)/(rad*rad)
@@ -1953,14 +1984,14 @@ function pigmentBoard(view,config,quality=1){
   for(let j=0;j<len;j++){
    const [x0,y0]=path[j],[x1,y1]=path[j+1]
    const dx=x1-x0,dy=y1-y0,dist2=dx*dx+dy*dy||.00001
-   const R=radius*1.29
+   const R=radius*1.52
    const xMin=Math.max(2,Math.floor(Math.min(x0,x1)-R)),xMax=Math.min(W-3,Math.ceil(Math.max(x0,x1)+R))
    const yMin=Math.max(2,Math.floor(Math.min(y0,y1)-R)),yMax=Math.min(H-3,Math.ceil(Math.max(y0,y1)+R))
    for(let y=yMin;y<=yMax;y++)for(let x=xMin;x<=xMax;x++){
     const u=clamp(((x-x0)*dx+(y-y0)*dy)/dist2),t=(j+u)/len
     const xx=x-x0-u*dx,yy=y-y0-u*dy
     const taper=t>.62?Math.pow((1-t)/.38,.69):1
-    const w=radius*(.016+taper*(.97+.1*Math.sin(8*t+1)+.025*Math.cos(32*t)))
+    const w=radius*((path[j][2]??1)*(1-u)+(path[j+1][2]??1)*u)*(.016+taper*(.97+.1*Math.sin(8*t+1)+.025*Math.cos(32*t)))
     const d2=(xx*xx+yy*yy)/(w*w)
     if(d2>=1)continue
     const k=y*W+x
@@ -2033,7 +2064,7 @@ function pigmentBoard(view,config,quality=1){
   if(!drag)return
   const {points,c,before,length}=drag
   let path
-  if(length<W*.035)path=pathFor(seq,...points[0],.54)
+  if(length<W*.035)path=pathFor(seq,points[0][0],points[0][1],.54)
   else{
    const n=Math.min(80,Math.max(6,Math.ceil(length/4)))
    let j=1,dist=0
@@ -2041,7 +2072,7 @@ function pigmentBoard(view,config,quality=1){
     const target=length*i/n
     while(j<points.length-1&&dist+points[j][2]<target)dist+=points[j++][2]
     const a=points[j-1],b=points[j],t=clamp((target-dist)/b[2])
-    return [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]
+    return [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1]),a[3]+t*(b[3]-a[3])]
    })
   }
   const mass=ribbon(path,W*.055)
@@ -2049,17 +2080,19 @@ function pigmentBoard(view,config,quality=1){
   for(let k=0;k<N;k++)field[8*k+c]=before[k]+mask[k]*scale
   draw(!done)
  }
- function extend(c,xy,limit){
+ function extend(c,xy,limit,pressure=.5){
+  const now=performance.now(),size=.7+.6*clamp(pressure)
   if(!limit)return 0
   if(!drag){
    finish();stop()
    const before=new Float32Array(N)
    for(let k=0;k<N;k++)before[k]=field[k*8+c]
-   drag={c,points:[xy],length:0,before,drops:1}
+   drag={c,points:[[...xy,0,size]],now,length:0,before,drops:1}
   }else{
    const a=drag.points.at(-1),d=Math.hypot(xy[0]-a[0],xy[1]-a[1])
    if(d>=1.3&&drag.length<W*1.6){
-    drag.points.push([...xy,d]);drag.length+=d
+    const speed=d*1000/W/Math.max(1,now-drag.now)
+    drag.points.push([...xy,d,.6*a[3]+.4*size*(1-.22*clamp(speed/2))]);drag.now=now;drag.length+=d
     drag.drops=Math.min(limit,8,1+Math.floor(drag.length/(W*.205)))
    }
   }
@@ -2131,10 +2164,11 @@ function pigmentBoard(view,config,quality=1){
     for(const [c,data] of f.parts){
      if(data.length===N){for(let k=0;k<N;k++)field[8*k+c]=data[k];continue}
      // Reopen a board after a change of device quality tier.
-     const oldW=data.length===224*126?224:352,oldH=oldW*9/16
+     const oldW=Math.round(Math.sqrt(data.length*16/9)),oldH=oldW*9/16
      for(let y=0;y<H;y++)for(let x=0;x<W;x++)
       field[8*(y*W+x)+c]=data[Math.floor((y+.5)*oldH/H)*oldW+Math.floor((x+.5)*oldW/W)]
     }
+    if(f.parts[0]?.[1].length!==N)reconcile()
    }else field.set(f)
    seq=f.seq||0;draw()},
   xy(e){
@@ -2157,6 +2191,29 @@ function paintLab(root,host){
  const str=q=>q.map((a,i)=>a?P.names[i]+' '+a/4:'').filter(Boolean).join(' · ')
  const tone=q=>P.label(P.rgb(q))
  const recipeTitle=v=>P.pairLabels(v)?.join(' + ')||tone(v.pigmentsQ4)
+ let pins=[],saveTimer
+ function appearance(){
+  const w=Number(get('hudWidth',0)),alpha=Number(get('hudOpacity',100))
+  if(w>=300&&w<=560)root.style.setProperty?.('--panelSize',w+'px')
+  if(alpha>=55&&alpha<=100)root.style.setProperty?.('--panelOpacity',alpha/100)
+ }
+ function brushes(){
+  const {all,recent,active}=host.choices()
+  const stars=get('favouriteBrushes',[])
+  const fav=Array.isArray(stars)?stars.filter(k=>all.some(([id])=>id===k)).slice(0,5):[]
+  const ordered=[...new Set([...fav,...recent,...all.map(a=>a[0])])].map(id=>all.find(a=>a[0]===id)).filter(Boolean)
+  popup('붓 바꾸기','<div class="pl-brushes">'+ordered.map(([id,label],i)=>'<div>'+tag('changeBrush'+i,name(label),active===id?'sel':'')+tag('star'+i,fav.includes(id)?'★':'☆')+'</div>').join('')+'</div>',()=>{
+   ordered.forEach(([id,label],i)=>{
+    on('changeBrush'+i,()=>{$('popup').close();host.choose(id)})
+    $('star'+i).setAttribute('aria-label',label+' 즐겨찾기')
+    on('star'+i,()=>{
+     if(fav.includes(id))fav.splice(fav.indexOf(id),1)
+     else{fav.unshift(id);fav.length=Math.min(5,fav.length)}
+     put('favouriteBrushes',fav);ordered.forEach(([key],j)=>$('star'+j).textContent=fav.includes(key)?'★':'☆')
+    })
+   })
+  })
+ }
  let wetDraft=null,openPickup=null,afterStroke=null,brushChanged=null
  const empty=()=>P.recipe(Q,'water',0,65)
  const which=r=>r.medium.kind==='water'?'수채화':r.medium.kind==='gel'?'유화 · 젤':'유화 · 오일'
@@ -2187,7 +2244,11 @@ function paintLab(root,host){
  function settings(){
   const toggle=(id,title)=>tag(id,'<span>'+title+'</span><span id="pl-'+id+'State"></span><i aria-hidden="true"></i>','pl-toggle')
   popup('물감실 설정','<div class="pl-config"><strong>물감판 해상도</strong><div class="pl-resolution">'+tag('quality1','고해상도')+tag('quality2','일반')+'</div>'+
-   toggle('quiet','물감 움직임')+toggle('sound','효과음')+toggle('left','왼손 모드')+'</div>',()=>{
+   toggle('quiet','물감 움직임')+toggle('sound','효과음')+toggle('left','왼손 모드')+(host?.choices&&['mix','shelf'].includes(page)?'<label>창 크기 <input type="range" min="300" max="560" id="pl-hudWidth"></label><label>불투명도 <input type="range" min="55" max="100" id="pl-hudOpacity"></label>':'')+'</div>',()=>{
+   for(const id of ['hudWidth','hudOpacity'])if($(id)){
+    $(id).value=Number(get(id,id==='hudWidth'?root.clientWidth:100))
+    $(id).oninput=()=>{put(id,Number($(id).value));appearance()}
+   }
    function sync(){
     for(const [id,value] of [['sound',sound],['quiet',!quiet],['left',leftHand]]){
      $(id).setAttribute('role','switch')
@@ -2200,7 +2261,14 @@ function paintLab(root,host){
    on('quiet',()=>{quiet=!quiet;put('quiet',quiet);board?.quiet(quiet);sync()})
    on('sound',()=>{sound=!sound;put('sound',sound);sync();chime()})
    on('left',()=>{leftHand=!leftHand;put('left',leftHand);sync();host?.align?.()})
-   for(const i of [1,2])on('quality'+i,()=>{quality=i;put('quality',i);board?.quality(i);sync()})
+   for(const i of [1,2])on('quality'+i,()=>{if(quality===i)return
+    quality=i;put('quality',i)
+    if(board&&page==='mix'){
+     const surface=board.snapshot(true)
+     board.destroy();board=pigmentBoard($('pool'),()=>r,i);board.quiet(quiet);board.restore(surface)
+     persist()
+    }else board?.quality(i)
+    sync()})
    sync()
   })
  }
@@ -2228,13 +2296,20 @@ function paintLab(root,host){
  }
  function persist(){
   if(page==='game'){game.q=r.pigmentsQ4.slice();put('game',game);put('stats',stats)}
-  if(page==='mix'){draft=clone(r);put('draft',draft)}
+  if(page==='mix'){draft=clone(r);put('draft',draft);if(host){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{if(!hand&&!hold)rememberSurface()},900)}}
  }
  function rememberSurface(){
   if(page==='mix'&&board){
    const field=P.valid(r)?board.snapshot(true):null
    wetDraft=field?{field,q:r.pigmentsQ4.slice()}:null
-   host?.remember?.(clone(r),field)
+   clearTimeout(saveTimer);saveTimer=null
+   let thumb=''
+   if(field&&host&&typeof canvas==='function'){
+    const cv=canvas(192,108),ctx=cv.getContext('2d')
+    ctx.fillStyle='#fffaf2';ctx.fillRect(0,0,192,108);ctx.drawImage($('pool'),0,0,192,108)
+    thumb=cv.toDataURL('image/jpeg',.86)
+   }
+   host?.remember?.(clone(r),field,clone(pins),thumb)
   }
  }
  function stop(){
@@ -2246,7 +2321,7 @@ function paintLab(root,host){
   root.classList?.toggle('pl-left',!!leftHand)
   const hud=host?.layout&&(next==='mix'||next==='shelf')
   if(host?.layout)root.classList.remove('pl-sampling','pl-onMedia')
-  const top=hud?'<div class="pl-handle"><div id="pl-grip" title="끌어서 이동 · 두 번 눌러 위치 초기화"><i></i>내 물감판</div>'+tag('prefs','설정')+tag('fold','−')+tag('close','×')+'</div>'+
+  const top=hud?'<div class="pl-handle"><div id="pl-grip" title="끌어서 이동 · 두 번 눌러 위치 초기화"><i></i>내 물감판</div>'+tag('brushes','붓')+tag('book','보관함')+tag('prefs','설정')+tag('fold','−')+tag('close','×')+'</div>'+
    '<div class="pl-nav">'+tag('quick','찍어서 쓰기')+tag('mix','색 섞기',next==='mix'?'sel':'')+tag('shelf','내 물감',next==='shelf'?'sel':'')+'</div>':''
   root.innerHTML=`<div class="pl-wrap pl-page-`+next+`">`+(top||`<div class="pl-head">
   <button id="pl-brand" aria-label="색 맞추기 홈"><span class="pl-icon"></span><span class="pl-word">Impasto</span></button>
@@ -2261,7 +2336,12 @@ function paintLab(root,host){
    else say('먼저 아래 튜브에서 물감을 짜 보세요.')
   })
   on('shelf',()=>showShelf())
-  host?.layout?.(next)
+  on('brushes',brushes)
+  on('book',()=>{rememberSurface();boardLibrary(root,host.snapshot(),b=>{
+   host.stash(host.snapshot())
+   mix(b.recipe,Boards.decode(b),b.pins);openPickup?.(true);if(r.brush.pickup)host.apply(clone(r),true);rememberSurface()
+  },host.previous())})
+  host?.layout?.(next);if(hud)appearance()
   if(hud)$('fold').setAttribute('aria-label','물감판 접기')
   on('prefs',settings)
   if(host){$('close').setAttribute('aria-label','그림으로 돌아가기');on('close',host.close)}
@@ -2343,10 +2423,10 @@ function paintLab(root,host){
  function play(){
   stop();r=P.recipe(game.q);editor(true)
  }
- function mix(rec,field){
-  stop()
+ function mix(rec,field,points){
+  stop();pins=points||(!rec||rec===host?.current?.()?host?.pins?.():null)||[]
   r=clone(rec||host?.current?.()||draft||empty())
-  if(!field&&wetDraft&&wetDraft.q.every((n,i)=>r.pigmentsQ4[i]===n))field=wetDraft.field
+  if(!host&&!field&&wetDraft&&wetDraft.q.every((n,i)=>r.pigmentsQ4[i]===n))field=wetDraft.field
   editor(false,field||host?.fieldFor?.(r))
  }
  function grade(){
@@ -2548,11 +2628,11 @@ function paintLab(root,host){
   board=pigmentBoard($('pool'),()=>r,quality);board.quiet(quiet);if(field)board.restore(field)
   else if(!quiz&&P.pair(r.pigmentsQ4))board.layOut()
   else board.even()
-  function snapshot(){return {r:clone(r),field:board.snapshot(true)}}
+  function snapshot(){return {r:clone(r),pins:clone(pins),field:board.snapshot(true)}}
   function mark(){undo.push(snapshot());if(undo.length>12)undo.shift();redo=[]}
   function restore(from,to){
    if(!from.length||hold||hand)return
-   to.push(snapshot());const prev=from.pop();r=prev.r;board.restore(prev.field);refresh()
+   to.push(snapshot());const prev=from.pop();r=prev.r;pins=prev.pins;board.restore(prev.field);refresh()
   }
   function replace(q){mark();r.pigmentsQ4=q.slice();board.even();refresh()}
   function add(i,n,xy,commit=true,repeat=0){
@@ -2613,7 +2693,7 @@ function paintLab(root,host){
 
   on('undo',()=>restore(undo,redo));on('redo',()=>restore(redo,undo))
   on('even',()=>{if(hold||hand)return;mark();board.even();refresh()})
-  on('clear',()=>{if(hold||hand)return;mark();r=empty();board.even();refresh()})
+  on('clear',()=>{if(hold||hand)return;mark();r=empty();pins=[];board.even();refresh()})
   const pool=$('pool')
   const hex=color=>'#'+color.map(n=>n.toString(16).padStart(2,'0')).join('').toUpperCase()
   const toPaint=()=>{
@@ -2636,12 +2716,12 @@ function paintLab(root,host){
    Object.assign(el.style,{left:100*u+'%',top:100*v+'%',background:c?hex(c):'transparent'})
   }
   function hover(e){
-   const point=locationOf(e),color=board.sample(...point)
+   const point=locationOf(e),color=board.sample(...point,host?.reach?.())
    position($('aim'),point,color)
    $('pickHint').textContent=color?(picking.index+1)+'번 · '+P.label(color)+' '+hex(color):'물감 위로 옮겨 주세요'
   }
   function take(pos){
-   const color=board.sample(...pos)
+   const color=board.sample(...pos,host?.reach?.())
    $('aim').hidden=true
    if(!color){$('pickHint').textContent='빈 곳이에요. 물감을 찍어 주세요.';return}
    const {slots,index}=picking
@@ -2665,7 +2745,7 @@ function paintLab(root,host){
   function loadPicks(){
    const v=sampledRecipe()
    if(!v||!host.apply(v,true)){showPicks();return}
-   r=v;persist()
+   pins=picking.slots.map(s=>s?.pos||null);r=v;persist()
    if(picking.slots.every(Boolean)){picking.fresh=true;picking.index=0}
    showPicks()
   }
@@ -2738,7 +2818,7 @@ function paintLab(root,host){
    if(open){
     board.stop()
     // A saved brush can have one side replaced even on a fresh palette.
-    const slots=(r.brush.split?r.brush.pickup:null)?.map(color=>({color}))||[null,null]
+    const slots=(r.brush.split?r.brush.pickup:null)?.map((color,i)=>({color,pos:pins[i]}))||[null,null]
     if(slots[0]&&P.pairLabels(r)?.length===1)slots[1]=null
     picking={slots,index:0,cursor:[.5,.5],fresh:hud}
     $('autoPair').hidden=!r.brush.pickup
@@ -2760,7 +2840,7 @@ function paintLab(root,host){
    if(!move){if(!e.repeat)take(picking.cursor);return}
    const pos=picking.cursor.map((n,i)=>clamp(n+move[i]*(e.shiftKey?.055:.01)))
    picking.cursor=pos
-   const color=board.sample(...pos)
+   const color=board.sample(...pos,host?.reach?.())
    position($('aim'),pos,color)
    $('pickHint').textContent=color?P.label(color)+' · Enter로 선택':'빈 곳 · 방향키로 이동'
   }
@@ -2818,7 +2898,7 @@ function paintLab(root,host){
    if(hand?.id!==e.pointerId)return
    const sampling=hand.sampling;hand=null
    if(sampling){const pos=locationOf(e);take(pos);return}
-   $('redo').disabled=!redo.length
+   $('redo').disabled=!redo.length;persist()
   }
   pool.onpointercancel=pool.onlostpointercapture=e=>{if(hand?.id===e.pointerId){
    const sampling=hand.sampling;hand=null
@@ -2880,7 +2960,7 @@ function paintLab(root,host){
      Object.assign(hold.ghost.style,{left:e.clientX+'px',top:e.clientY+'px'})
      if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)return
      if(!hold.preview&&!hold.n)hold.before=snapshot()
-     const drops=board.extend(i,board.xy(e),Math.min(8-hold.n,Math.floor((1024-r.pigmentsQ4[i])/4)))
+     const drops=board.extend(i,board.xy(e),Math.min(8-hold.n,Math.floor((1024-r.pigmentsQ4[i])/4)),e.pressure||.5)
      if(!drops)return
      hold.preview=true;$('guide').hidden=true
      $('total').textContent='짜는 중  +'+drops+'방울'
@@ -2891,7 +2971,7 @@ function paintLab(root,host){
     const rect=pool.getBoundingClientRect()
     const inside=e.clientX>=rect.left&&e.clientX<rect.right&&e.clientY>=rect.top&&e.clientY<rect.bottom
     if(hold.preview&&inside){
-     board.extend(i,board.xy(e),Math.min(8-hold.n,Math.floor((1024-r.pigmentsQ4[i])/4)))
+     board.extend(i,board.xy(e),Math.min(8-hold.n,Math.floor((1024-r.pigmentsQ4[i])/4)),e.pressure||.5)
      const n=board.endDrag(true)
      if(!hold.n){undo.push(hold.before);if(undo.length>12)undo.shift();redo=[]}
      hold.preview=false;r.pigmentsQ4[i]+=4*n;if(!hold.n)refresh()
@@ -3105,7 +3185,7 @@ function paintLab(root,host){
  document.addEventListener?.('visibilitychange',invisible)
  window.addEventListener('orientationchange',release)
  window.addEventListener('blur',release)
- return {painted(){afterStroke?.()},brushChanged(){brushChanged?.()},open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host){
+ return {flush(){if(!hand&&!hold&&saveTimer)rememberSurface()},painted(){afterStroke?.()},brushChanged(){brushChanged?.()},open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host){
     mix(rec);if(P.sum(r.pigmentsQ4))openPickup(true)
    }else if(next==='mix')mix(rec);else if(next==='shelf')showShelf();else home()},
   destroy(){stop();document.removeEventListener?.('visibilitychange',invisible);window.removeEventListener('orientationchange',release);window.removeEventListener('blur',release);root.onkeydown=null;ac?.close().catch(()=>{});root.replaceChildren()}}

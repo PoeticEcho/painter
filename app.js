@@ -62,7 +62,7 @@ function range(id,text,value,min,max,unit,update){
  input.oninput=()=>{render();update(+input.value)};render();return el
 }
 let panelTab='settings',lastInk='#ff705d',sampled='#eacdbb',sizeTimer,sizeDrag=null
-let paletteEvents=null
+let playRoom=null,paletteEvents=null
 // Keep the applicator separate from its pigment and medium.
 function takesPaint(i,nib){return i>=0&&i<4||i===5&&(nib==='water'||nib==='custom')}
 function paintNibActive(){return !magic&&takesPaint(tool,activeNib)}
@@ -85,7 +85,7 @@ function syncInk(){
  $('tune').setAttribute('aria-label',$('tune').title)
  const picked=sides?.length===2&&(loadedPaint.brush.pickup||Pigment.pair(loadedPaint.pigmentsQ4).map(i=>Pigment.rgb(Pigment.one(i))))
  const face=sides?.length===1?'rgb('+loadedPaint.brush.pickup[0]+')':picked?'linear-gradient(120deg,rgb('+picked[0]+') 49%,rgb('+picked[1]+') 51%)':value
- document.documentElement.style.setProperty('--ink-face',face)
+ document.documentElement.style.setProperty('--ink-face',face);playRoom?.sync()
  document.body.classList.toggle('from-photo',!color)
 }
 function atPoint(pt){
@@ -227,6 +227,7 @@ names.forEach((_,i)=>on('tool'+i,()=>{
  if(down||sizeDrag)return
  setPicking(false)
  if(i===5){openBrushes();return}
+ if(i<4)playRoom?.enter()
  if(tool===i){const tab=i===6?'color':'settings';drawer(!document.body.classList.contains('expanded')||panelTab!==tab,tab);return}
  selectTool(i)
  if(i===6){drawer(true,'color');note('선 안쪽을 톡! · 설정에서 틈새를 조절해요.',1800)}
@@ -238,7 +239,7 @@ on('writeTab',()=>{
  }
  selectTool(5);drawer(false)
 })
-on('impactTab',()=>{selectTool(lastImpact);drawer(false)})
+on('impactTab',()=>{selectTool(lastImpact);playRoom?.enter();drawer(false)})
 on('penMenu',()=>magic.startsWith('stamp')?stampMenu():magic&&!isShape()?wonderMenu():openBrushes())
 on('pickInk',()=>{if(picking){setPicking(false);note('색 추출을 취소했어요')}else $('dropper').click()})
 on('vary',varyInk)
@@ -255,6 +256,7 @@ on('reset',()=>{
 })
 const palette=['#262b37','#ffffff','#9b6348','#ea4252','#ff863d','#ffcb36','#99ce49','#28ad86','#59d5e1','#389bff','#414bc9','#9856cf','#f15ca9','#ffb2ac','#ffe7ac','#cceba1','#ace3fa','#c7b7fa','#a4a8b3']
 function setColor(c){
+ if(c)playRoom?.direct()
  if(loadedPaint){
   loadedPaint=null;updateSize()
   $('toolTitle').textContent=tool===5?penName():titles[tool]
@@ -274,7 +276,7 @@ function setColor(c){
  $('palette').append(el)})
 }
 $('customInk').oninput=e=>setColor(e.target.value);setColor(null)
-on('auto',()=>{setColor(null);drawer(false)});on('fixed',()=>setColor(color||lastInk))
+on('auto',()=>{if(tool<4)return playRoom.choose('source');setColor(null);drawer(false)});on('fixed',()=>tool<4?playRoom.choose('manual'):setColor(color||lastInk))
 $('picker').oninput=e=>setColor(e.target.value)
 for(let id of ['customInk','picker'])$(id).onchange=e=>{setColor(e.target.value);drawer(false)}
 function fitRatio(){
@@ -330,6 +332,8 @@ on('undo',()=>{
   const group=historyList.pop();paintedSamples-=group.length
   future.push(group)
   if(group[0].edit)Atelier.navigate(group[0].edit,false)
+  if(group[0].spawn)Atelier.navigate(group[0].spawn,false)
+  if(group[0].spawn||group[0].edit)playRoom.navigate(group[0],false)
   if(!RecentPaint.revert(paint,group))replay()
   controls();save()
  }
@@ -339,6 +343,7 @@ on('redo',()=>{
  if(future.length){
   const group=future.pop();paintedSamples+=group.length
   if(group[0].edit)Atelier.navigate(group[0].edit,true)
+  if(group[0].spawn)Atelier.navigate(group[0].spawn,true)
   if(group[0].letter||group[0].edit)RecentPaint.clear()
   else RecentPaint.begin(paint)
   const trail={}
@@ -347,6 +352,7 @@ on('redo',()=>{
  if(cols!==doc.cols)paint.setGrid(cols=doc.cols)
   if(!RecentPaint.commit(group,true))paint.light()
   historyList.push(group)
+  if(group[0].spawn||group[0].edit)playRoom.navigate(group[0],true)
   controls();save()
  }
 })
@@ -420,11 +426,12 @@ async function install(data,actions=[],undone=[]){
  if(activeNib==='custom'){
   nibSizes.custom=settings[5][0];activeNib='pencil';settings[5][0]=nibSizes.pencil
  }
+ if(typeof PaintBridge!=='undefined')PaintBridge.bind(null)
  doc=data;doc.uid ||= newID();document.body.classList.remove('expanded');$('tune').setAttribute('aria-expanded','false');photo=img;refImage=ref;cols=doc.cols;
  paint=next
  $('compare').hidden=$('grid').hidden=!!data.manual
  initSheets();historyList=actions;paintedSamples=actions.reduce((n,g)=>n+g.length,0);future=[];showGrid=false;original(false);grid();controls();$('title').textContent=data.title;$('thumb').src=assetURL(data.src);layout();$('auto').disabled=$('sourceBtn').disabled=$('compare').disabled=$('grid').disabled=!!data.manual
- $('sourceBtn').hidden=!!data.manual;panelTab=data.manual?'color':'settings';setColor(data.manual?'#263247':null);selectTool(data.manual?5:0);atPoint({x:w/2,y:h/2});if(window.refreshSignature)window.refreshSignature()
+ $('sourceBtn').hidden=!!data.manual;panelTab=data.manual?'color':'settings';setColor(data.manual?'#263247':null);selectTool(data.manual?5:0);playRoom?.restore('');atPoint({x:w/2,y:h/2});if(window.refreshSignature)window.refreshSignature()
  $('baseBtn').hidden=!!doc.template||!!doc.manual&&doc.mode==='photo'
  syncActivity()
  baseSwatch()
@@ -515,6 +522,7 @@ function pair(){
  let [a,b]=pointers.values();return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
 }
 function rollbackGesture(){
+ if(down?.spawn){RecentPaint.stop();playRoom.end(false);return}
  paint?.endSweep?.()
  paint?.preview?.close(true)
  if(!down?.list.length){RecentPaint.stop();return}
@@ -554,7 +562,7 @@ function ring(){
 }
 function point(pt,a,power,drag=false){
  const p={...pt,a,tool,power,cols,layer:doc.layers.active,r:radius(power)*(drag&&tool===0?.73:1),vis:settings[tool][1]/100,splash:settings[tool][2]/100,seed:Math.floor(Math.random()*4294967296),color:color?hex(color):null}
- if(loadedPaint&&tool<4)coatPoint(p,down,loadedPaint)
+ if(loadedPaint&&tool<4&&playRoom?.mode!=='source')coatPoint(p,down,loadedPaint)
  return p
 }
 // Store the load consumed along the path so replay is independent of event timing.
@@ -592,7 +600,7 @@ stage.onpointerdown=e=>{
  e.preventDefault();if(!paint||e.button!==0||sizeDrag||switching||document.body.classList.contains('busy'))return
  // A touch arriving while a pen is down is usually the heel of a hand.
  // Do not enter pinch mode or cancel the in-progress pen stroke.
- if(PenInput.ignore(e)||SmartBucket.active)return
+ if(PenInput.ignore(e)||SmartBucket.active||playRoom?.peek)return
  if(document.activeElement?.closest?.('#paintLab.pl-hud'))document.activeElement.blur()
  if(down?.pencil&&e.pointerType==='touch')return
  if(e.pointerType==='pen'&&pointers.size&&!down?.pencil)cancel()
@@ -617,6 +625,7 @@ stage.onpointerdown=e=>{
   if(magic.startsWith('stamp'))stampTint=true
   setColor(picked);note('이 색으로 그려요 · '+picked.toUpperCase());return
  }
+ if(tool<4&&!playRoom.ready())return
  if(!canMark())return
  if(paintedSamples>=570000){
   cancel();nextPage();return
@@ -701,15 +710,24 @@ function moveSample(e,pt){
   return
  }
  let space=radius(power)*[.93,.5,.38,.62][tool]
- if(dist<space&&down.list.length||dist===0)return
+ const band=tool===1||tool===2
+ if(dist<(band?Math.min(space,3):space)&&down.list.length||dist===0)return
  movingSound(dist,power)
  $('cursor').style.display='none'
  let angle=Math.atan2(dy,dx),n=Math.min(60,Math.max(1,Math.ceil(dist/space)))
  let last
  for(let i=down.list.length?1:0;i<=n;i++){
   let p=point({x:down.last.x+dx*i/n,y:down.last.y+dy*i/n},angle,power,true)
+  if(!playRoom.mark(p)){down.gap=true;continue}
+  if(band){
+   const lastPoint=down.gap?null:down.list.at(-1)
+   down.gap=false
+   p.band=true;p.begin=!lastPoint;p.from={x:lastPoint?.x??p.x,y:lastPoint?.y??p.y}
+   p.r0=lastPoint?.r??p.r;p.startInk=lastPoint?.color??p.color
+  }
   paint.impact(p);down.list.push(p);last=p
  }
+ if(!last){down.last=q;return}
  paint.lightLine(down.last,q,last.r*(2.1+last.splash*3.2)+10);down.last=q
 }
 stage.onpointerup=e=>{
@@ -741,7 +759,8 @@ stage.onpointerup=e=>{
  if(!down.list.length&&tool===5)drawPen(down.start,force())
  paint.preview?.close();paint.endSweep?.()
  if(!down.list.length&&tool===5){RecentPaint.stop();down=null;return}
- if(!down.list.length){let p=point(down.start,-.76+(Math.random()-.5)*.54,force());down.list.push(p);strike(p)}
+ if(!down.list.length){let p=point(down.start,-.76+(Math.random()-.5)*.54,force());if(tool<4&&!playRoom.mark(p)){RecentPaint.stop();down=null;return}down.list.push(p);strike(p)}
+ playRoom.end(true)
  paintedSamples+=down.list.length;RecentPaint.commit(down.list);historyList.push(down.list);future=[];down=null;controls();save();drawer(false)
  if(paintNibActive())paletteEvents?.painted()
 }

@@ -101,6 +101,13 @@ const StudioFiles=(()=>{
    // Split even a continuous long gesture without changing undo boundaries.
    for(let i=0;i<group.length;i+=4096){
     const slice=group.slice(i,i+4096)
+    if(slice[0].edit?.kind==='source'){
+     if(rows.length)await append(rows,16*MB)
+     rows=[];weight=regionBytes=0
+     const mark=slice[0],{bytes,...edit}=mark.edit
+     for(let k=0;k<bytes.length;k+=8*MB)await append({refPart:bytes.slice(k,k+8*MB)},16*MB)
+     await append([[false,pack([{...mark,edit}])]],16*MB);count++;continue
+    }
     rows.push([i>0,pack(slice)])
     weight+=slice.length;count+=slice.length
     regionBytes+=slice[0].region?.data.length||0
@@ -123,31 +130,40 @@ const StudioFiles=(()=>{
   const {doc,version,desk,done,redo}=await r.read(52*MB)
   check([done,redo].every(n=>Number.isSafeInteger(n)&&n>=0)&&done+redo<=maxOps)
   const lists=[]
-  let remaining=maxOps,frames=0
+  let remaining=maxOps,frames=0,refParts=[],sourceSize=0
   while(!r.done()){
    check(++frames<=256)
    const items=await r.read(16*MB)
+   if(version>=11&&typeof items?.refPart==='string'){
+    check(items.refPart.length>0&&items.refPart.length<=8*MB&&refParts.length<3&&(sourceSize+=items.refPart.length)<=48*MB)
+    refParts.push(items.refPart);continue
+   }
    check(Array.isArray(items)&&items.length>0&&items.length<=8192)
    for(const [more,row] of items){
     const seq=unpack(row,remaining)
+    if(refParts.length){
+     check(!more&&seq.length===1&&seq[0]?.edit?.kind==='source'&&seq[0].edit.bytes===undefined)
+     seq[0].edit.bytes=refParts.join('');refParts=[]
+    }
     remaining-=seq.length
     if(more){check(lists.length&&seq.length<=4096);lists.at(-1).push(...seq)}
     else lists.push(seq)
    }
   }
-  check(lists.length===done+redo)
+  check(!refParts.length&&lists.length===done+redo)
   return checkProject({format:'Impasto',version,doc,actions:lists.slice(0,done),desk:{...desk,future:lists.slice(done)}})
  }
- async function bundle(entries,tips,colors,volume=1,paints=[]){
+ async function bundle(entries,tips,colors,volume=1,paints=[],boards=[]){
   const index=entries.map(({file,title,src})=>({title,src,n:file.size}))
-  const meta=await frame({index,tips,colors,volume,paints},20*MB)
-  const b=new Blob([paints.length?'IMPBOX2\n':box,meta.part,...entries.map(e=>e.file)],{type:'application/octet-stream'})
+  const meta=await frame({index,tips,colors,volume,paints,boards},20*MB)
+  const b=new Blob([paints.length||boards.length?'IMPBOX2\n':box,meta.part,...entries.map(e=>e.file)],{type:'application/octet-stream'})
   check(b.size<=maxBox,'이 묶음은 너무 커요. 그림을 나눠 담아 주세요.')
   return b
  }
  async function inspect(b,progress=()=>{},verify){
   check(b.size<=maxBox&&[box,'IMPBOX2\n'].includes(await tag(b)),'Impasto 전체 백업 파일을 선택해 주세요.')
-  const r=reader(b,20*MB),{index,tips,colors,volume,paints=[]}=await r.read(20*MB)
+  const r=reader(b,20*MB),{index,tips,colors,volume,paints=[],boards=[]}=await r.read(20*MB)
+  check(Array.isArray(boards)&&(!boards.length||Boards.check(boards)))
   check(Array.isArray(paints)&&paints.length<=120&&paints.every(r=>Pigment.valid(r)))
   check(Array.isArray(index)&&index.length<=120&&Number.isSafeInteger(volume)&&volume>0)
   check(Array.isArray(tips)&&tips.length<=48&&tips.every(BrushIO.valid))
@@ -163,7 +179,7 @@ const StudioFiles=(()=>{
    entries.push({file,title:obj.doc.title,src:item.src})
   }
   check(r.done())
-  return {entries,tips,colors,volume,paints}
+  return {entries,tips,colors,volume,paints,boards}
  }
  return {maxOps,maxFile,maxBox,encode,decode,pack,unpack,bundle,inspect,tag,box,check}
 })()

@@ -28,7 +28,7 @@ function fixture(width,ratio,low=false){
  assert(early.span<mid.span&&mid.span<final.span)
  assert(final.span>.4&&final.hot>1000&&final.lit>50)
  const highWidth=cv.width
- assert.equal(highWidth,16*Math.ceil(Math.min(2560,Math.max(1280,width*ratio,width*2.5))/16))
+ assert.equal(highWidth,16*Math.ceil(Math.min(low?2560:3840,Math.max(1280,width*ratio,width*2.5))/16))
  const field=sim.snapshot()
  sim.quality(2)
  assert.equal(cv.width,16*Math.ceil(Math.min(1600,Math.max(768,width*ratio,width*1.5))/16))
@@ -41,6 +41,7 @@ function fixture(width,ratio,low=false){
  assert.equal(cv.width*9,cv.height*16)
  console.log('PASS',width,'CSS px at DPR',ratio,'→',cv.width+'×'+cv.height,low?'low-memory':'standard','progressive paint and highlights')
  const before=sim.snapshot(),saved=sim.snapshot(true)
+ assert.equal(before.length,8*(low?224*126:704*396))
  sim.extend(3,[30,70],8);advance(16);sim.extend(3,[150,52],8);advance(16);sim.endDrag(false)
  assert.deepEqual(sim.snapshot(),before)
  sim.extend(3,[30,70],8);sim.extend(3,[150,52],8)
@@ -59,5 +60,5 @@ function fixture(width,ratio,low=false){
  sim.even();assert.equal(P.css(r.pigmentsQ4),base)
  drop(1);sim.destroy();assert(ro.ended);assert.equal(frames.size,0)
 }
-fixture(656,2);fixture(350,3);fixture(730,3);fixture(350,3,true);fixture(1250,3)
+fixture(656,2);fixture(350,3);fixture(730,3);fixture(350,3,true);fixture(1350,3)
 console.log('PASS preview cancellation, drag mass, compact undo, rapid taps, resize, stirring and close cleanup')

@@ -2,10 +2,9 @@
 const PaintBridge=(()=>{
  let lab,el,items=[],reading=false
  // A single workbench follows the user between the canvas, mixer and quiz.
- // Only its last wet surface goes into device preferences. Saved cards and
- // portable projects still use the compact pigment and brush format.
+ // Keep the last device surface separate from each immutable project snapshot.
  const wetKey='paint-wet-v1'
- let wet,wetRead,writeQueue=Promise.resolve(),warned=false
+ let attached=null,wet,wetRead,writeQueue=Promise.resolve(),warned=false
  const sameMix=(a,b)=>a&&b&&a.pigmentsQ4.every((n,i)=>n===b.pigmentsQ4[i])
  function validWet(v){
   if(!v||!Pigment.valid(v.recipe)||!Number.isSafeInteger(v.field?.seq)||v.field.seq<0)return false
@@ -15,7 +14,7 @@ const PaintBridge=(()=>{
   for(const part of parts){
    if(!Array.isArray(part)||part.length!==2)return false
    const [i,a]=part
-   if(!Number.isInteger(i)||!q[i]||used.has(i)||!(a instanceof Float32Array)||![224*126,352*198].includes(a.length)||a.length!==parts[0][1].length)return false
+   if(!Number.isInteger(i)||!q[i]||used.has(i)||!(a instanceof Float32Array)||![224*126,352*198,528*297,704*396].includes(a.length)||a.length!==parts[0][1].length)return false
    used.add(i)
    if(!a.every(x=>Number.isFinite(x)&&x>=0))return false
   }
@@ -25,10 +24,50 @@ const PaintBridge=(()=>{
   if(wet!==undefined)return
   wetRead??=transaction(false,s=>s.get(wetKey)).then(v=>{if(wet===undefined)wet=validWet(v)?v:null}).catch(()=>{})
   await wetRead
+  if(wet&&!attached){
+   attached=Boards.snapshot(wet.recipe,wet.field,wet.pins||[],wet.thumb||'')
+   if(!wet.v169&&db){
+    try{
+     const old=await Boards.read()
+     if(!old.length){
+      await Boards.write([attached])
+      if((await Boards.read())[0]?.id===attached.id)await Journal.preferences(s=>s.put({...wet,v169:true},wetKey))
+     }
+    }catch{note('최근 물감판은 그대로 남겨 두었어요.')}
+   }
+  }
  }
- function remember(recipe,field){
-  const value=Pigment.valid(recipe)?{recipe,field}:null
+ let previous=null,recent=[]
+ function customId(v){return 'c'+BrushIO.crc32(new TextEncoder().encode(v.mask))+'.'+v.spacing+'.'+v.flow+'.'+Number(v.turn)}
+ function nibId(){return tool===5?(activeNib==='custom'&&doc?.tips?.[selectedTip]?customId(doc.tips[selectedTip]):'water'):String(tool)}
+ function trackNib(){
+  if(!paintNibActive())return
+  const id=nibId()
+  recent=[id,...recent.filter(k=>k!==id)].slice(0,5)
+ }
+ function choices(){
+  const all=[['water','물감붓'],...titles.slice(0,4).map((t,i)=>[String(i),t]),...(doc.tips||[]).map(v=>[customId(v),v.name])]
+  return {all,recent,active:nibId()}
+ }
+ function choose(id){
+  if(down)return
+  if(id.startsWith('c'))selectImported(doc.tips.find(t=>customId(t)===id))
+  else if(id==='water'){
+   nibSizes[activeNib]=settings[5][0];activeNib='water';settings[5][0]=nibSizes.water;selectTool(5)
+  }else selectTool(Number(id))
+ }
+ function bind(b){
+  if(floating)close()
+  previous=null;recent=[];attached=b||null
+  wet=b?{recipe:b.recipe,field:Boards.decode(b),pins:b.pins,thumb:b.thumb,v169:true}:undefined
+  wetRead=null
+ }
+ function remember(recipe,field,pins=[],thumb=''){
+  const value=Pigment.valid(recipe)&&field?{recipe,field,pins,thumb,v169:true}:null
   wet=value
+  attached=value?Boards.snapshot(recipe,field,pins,thumb):null
+  if(attached&&paintNibActive())attached.brush={id:nibId(),values:settings[tool].slice()}
+  if(doc&&!switching&&db)save()
   if(!db)return
   writeQueue=writeQueue.then(async()=>{
    if(wet!==value)return
@@ -49,6 +88,15 @@ const PaintBridge=(()=>{
  // Use a modeless dialog for paint, so the canvas keeps receiving its own
  // pointer stream. Only the game and explicit confirmations are modal.
  let floating=false,watch,position,drag
+ function positionKey(){return 'impasto169-pos-'+(el.classList.contains('pl-left')?'left':'right')}
+ function restorePosition(){
+  position=null;for(const key of ['left','right','top','bottom'])el.style[key]=''
+  try{
+   const p=JSON.parse(localStorage.getItem(positionKey()))
+   if(Number.isFinite(p?.x)&&Number.isFinite(p?.y))position=p
+  }catch{}
+  place()
+ }
  function place(){
   if(!floating||!position||!el)return
   const bounds=document.body.getBoundingClientRect(),box=el.getBoundingClientRect()
@@ -66,6 +114,7 @@ const PaintBridge=(()=>{
  }
  function layout(page){
   const hud=page==='mix'||page==='shelf'
+  if(hud)trackNib()
   if(el.open&&floating!==hud)el.close()
   if(hud&&!floating)choosePaintNib()
   floating=hud
@@ -94,9 +143,12 @@ const PaintBridge=(()=>{
    if(e.pointerId!==drag?.id)return
    position={x:e.clientX-drag.x,y:e.clientY-drag.y};place()
   }
-  grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=e=>{if(e.pointerId===drag?.id)drag=null}
-  grip.ondblclick=()=>{position=null;el.style.cssText=''}
-  place()
+  grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=e=>{if(e.pointerId===drag?.id){
+   drag=null
+   if(position)try{localStorage.setItem(positionKey(),JSON.stringify(position))}catch{}
+  }}
+  grip.ondblclick=()=>{try{localStorage.removeItem(positionKey())}catch{}position=null;for(const key of ['left','right','top','bottom'])el.style[key]=''}
+  restorePosition()
  }
  // Use the same brush masks, spacing and relief for the small pickup
  // swatch and the medium test sheet. The preview never writes to the artwork.
@@ -114,6 +166,7 @@ const PaintBridge=(()=>{
     splash:settings[tool][2]/100,seed:7301+(path.index++)}
    if(custom)p.tip=selectedTip
    coatPoint(p,path,r,pose)
+   if(tool===1||tool===2){p.band=true;p.begin=!path.prev;p.from=path.prev||pos;p.r0=radius;p.startInk=ink;path.prev=pos}
    surface.impact(p)
   })
   return true
@@ -173,7 +226,7 @@ const PaintBridge=(()=>{
   document.body.append(el);el.oncancel=e=>{e.preventDefault();close()}
   if(typeof ResizeObserver!=='undefined'){watch=new ResizeObserver(place);watch.observe(el)}
   window.addEventListener('resize',place)
-  lab=paintLab(el,{layout,preview,align(){if(floating){position=null;el.style.cssText=''}},apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
+  lab=paintLab(el,{layout,choose,choices,previous:()=>previous,stash:b=>{previous=b},snapshot:()=>attached,pins:()=>wet?.pins||[],reach:()=>clamp(settings[tool][0]/14000,.009,.038),preview,align(){if(floating)restorePosition()},apply,close,used,read,remember,fieldFor,current:()=>wet?.recipe,shelf:()=>items,pen:()=>PenInput.mode==='pen',
    sound:()=>fx.enabled?fx.level/100:0,
    simple(){close();mixer()},
    async write(list){
@@ -195,7 +248,7 @@ const PaintBridge=(()=>{
  paletteEvents={
   hide(){if(floating)close()},
   painted(){if(floating)lab?.painted()},
-  changed(){if(floating)lab?.brushChanged()}
+  changed(){trackNib();if(floating)lab?.brushChanged()}
  }
- return {open,read,receive,tray}
+ return {open,read,receive,tray,bind,flush:()=>lab?.flush(),snapshot:()=>attached}
 })()

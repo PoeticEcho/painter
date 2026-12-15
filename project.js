@@ -40,7 +40,7 @@ function deskState(){
  const toys={kind:stamp||special?magic:'',stampSize:stamp?settings[5][0]:stampSize,stampTint,stampTrail,lastStamp,
   sizes:{...wonderSizes,...(special?{[magic]:settings[5][0]}:{})}}
  if(stamp||special)sizes[5][0]=penSize
- return {...(typeof loadedPaint!=="undefined"&&loadedPaint?{paintRecipe:loadedPaint}:{}),...(isShape()?{shape:{kind:magic,regular,solid}}:{}),...(activeNib==='custom'?{selectedTip}:{}),sizeLimits:{...sizeLimits},toys,activeNib,nibSizes:{...nibSizes,[activeNib]:sizes[5][0]},settings:sizes,tool,color,family,lastImpact,future}
+ return {...(typeof PaintBridge!=='undefined'&&PaintBridge.snapshot()?{paletteBoard:PaintBridge.snapshot()}:{}),...(typeof playRoom!=='undefined'&&playRoom?.mode?{playMode:playRoom.mode}:{}),...(typeof loadedPaint!=="undefined"&&loadedPaint?{paintRecipe:loadedPaint}:{}),...(isShape()?{shape:{kind:magic,regular,solid}}:{}),...(activeNib==='custom'?{selectedTip}:{}),sizeLimits:{...sizeLimits},toys,activeNib,nibSizes:{...nibSizes,[activeNib]:sizes[5][0]},settings:sizes,tool,color,family,lastImpact,future}
 }
 function restoreDesk(state){
  sizeLimits={...state.sizeLimits}
@@ -59,7 +59,7 @@ function restoreDesk(state){
   regular=state.shape.regular;solid=state.shape.solid;activate(state.shape.kind,true)
  }
  if(state.paintRecipe&&Pigment.valid(state.paintRecipe)&&paintNibActive()){loadedPaint=state.paintRecipe;selectTool(tool)}
- future=state.future;controls()
+ future=state.future;if(state.paletteBoard)PaintBridge.bind(state.paletteBoard);playRoom?.restore(state.playMode||'');controls()
 }
 function layered(data,actions,future=[]){
  return !!data.layers?.order||actions.some(g=>g[0]?.edit)||future.some(g=>g[0]?.edit)
@@ -69,13 +69,14 @@ function hasWords(actions,future=[]){
  return actions.some(g=>g[0]?.letter)||future.some(g=>g[0]?.letter)
 }
 function projectData(title){
+ if(typeof PaintBridge!=='undefined')PaintBridge.flush?.()
  const data={...doc,title}
  delete data.uid;delete data.initial
  const desk=deskState()
  if(!data.tips?.length){
   delete desk.sizeLimits['nib-custom'];delete desk.nibSizes.custom
  }
- return {format:'Impasto',version:hasPaint(historyList,desk)?10:hasRegion(historyList,desk.future)?9:data.rosette||data.starSky?8:layered(data,historyList,desk.future)?7:hasWords(historyList,desk.future)?6:data.tips?.length?4:3,doc:data,actions:historyList,desk}
+ return {format:'Impasto',version:desk.paletteBoard||[historyList,desk.future||[]].some(a=>a.some(g=>g[0]?.band))?12:hasPlay(historyList,desk)?11:hasPaint(historyList,desk)?10:hasRegion(historyList,desk.future)?9:data.rosette||data.starSky?8:layered(data,historyList,desk.future)?7:hasWords(historyList,desk.future)?6:data.tips?.length?4:3,doc:data,actions:historyList,desk}
 }
 function checkProject(obj){
  const need=ok=>{if(!ok)throw Error('invalid project')}
@@ -84,10 +85,10 @@ function checkProject(obj){
  const tint=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)
  const nib=v=>typeof v==='string'&&Object.hasOwn(nibs,v)
  const xy=p=>number(p.x,-4096,4096)&&number(p.y,-4096,4096)
- need(obj?.format==='Impasto'&&[1,2,3,4,6,7,8,9,10].includes(obj.version))
+ need(obj?.format==='Impasto'&&[1,2,3,4,6,7,8,9,10,11,12].includes(obj.version))
  const {doc:d,desk:s}=obj
  need(d&&s&&typeof d==='object'&&!Array.isArray(d)&&typeof s==='object'&&!Array.isArray(s))
- if(s.paintRecipe!==undefined)need(obj.version===10&&Pigment.valid(s.paintRecipe)&&takesPaint(s.tool,s.activeNib)&&s.color===Pigment.css(s.paintRecipe.pigmentsQ4))
+ if(s.paintRecipe!==undefined)need(obj.version>=10&&Pigment.valid(s.paintRecipe)&&takesPaint(s.tool,s.activeNib)&&s.color===Pigment.css(s.paintRecipe.pigmentsQ4))
  if(d.rosette!==undefined)need(obj.version>=8&&Patterns.valid(d.rosette))
  if(d.starSky!==undefined)need(obj.version>=8&&Patterns.validSky(d.starSky))
  const wide=obj.version>=3
@@ -162,11 +163,15 @@ function checkProject(obj){
   need(v.slice(1).every(k=>integer(k,0,100)))
  })
  let count=0,edits=0,changes=0,refinements=0
+ if(s.paletteBoard!==undefined)need(obj.version===12&&Boards.valid(s.paletteBoard))
+ if(s.playMode!==undefined)need(obj.version>=11&&['manual','source'].includes(s.playMode))
+ let hasRef=false,refBytes=0,refCount=0
  const liveSheets=new Set([0,1])
  const live=new Set()
  need(Array.isArray(s.future)&&s.future.length<=projectOpLimit)
  for(const stack of [obj.actions,s.future.slice().reverse()]){
   if(stack!==obj.actions&&obj.version>=7){
+   if(s.playMode==='source')need(hasRef)
    const current=Atelier.indices(d.layers||{})
    need(current.length===liveSheets.size&&current.every(i=>liveSheets.has(i)))
   }
@@ -180,7 +185,7 @@ function checkProject(obj){
     need(p.color===null||Array.isArray(p.color)&&p.color.length===3&&p.color.every(v=>number(v,0,255)))
     need(p.tool!==6||p.color)
     const coatedTip=p.tool<4&&!p.nib&&p.tip===undefined||p.tool===5&&isTip(p.tip)&&!p.nib
-    if(p.recipe!==undefined)need(obj.version===10&&(coatedTip||p.tool===5&&p.nib==='water')&&p.color&&Pigment.valid(p.recipe)&&!p.shape&&!p.stamp&&!p.prism&&!p.ribbon&&!p.edit&&!p.letter&&!p.clear)
+    if(p.recipe!==undefined)need(obj.version>=10&&(coatedTip||p.tool===5&&p.nib==='water')&&p.color&&Pigment.valid(p.recipe)&&!p.shape&&!p.stamp&&!p.prism&&!p.ribbon&&!p.edit&&!p.letter&&!p.clear)
     if(p.spent!==undefined)need(coatedTip&&p.recipe?.material==='oil'&&p.recipe.brush.finite&&number(p.spent,0,1e10))
     if(p.region!==undefined){
      need(obj.version>=9&&group.length===1&&p.tool===6&&p.region&&!p.edit&&!p.letter)
@@ -189,7 +194,8 @@ function checkProject(obj){
     need(p.from==null||xy(p.from));need(p.nib==null||nib(p.nib))
     need(p.zone==null||integer(p.zone,0,4194304))
     need(p.tool===6||p.r>0)
-    if(p.r0!==undefined)need(p.tool===5&&p.from&&number(p.r0,.5,wide?radiusCap[5]:366)&&!p.shape&&!p.stamp&&!p.ribbon&&!p.prism)
+    if(p.band!==undefined)need(obj.version===12&&p.band===true&&[1,2].includes(p.tool)&&p.from&&typeof p.begin==='boolean'&&number(p.r0,.5,wide?radiusCap[p.tool]:366)&&(p.startInk===null||Array.isArray(p.startInk)&&p.startInk.length===3&&p.startInk.every(v=>number(v,0,255))))
+    if(p.r0!==undefined)need((p.tool===5||p.band)&&p.from&&number(p.r0,.5,wide?radiusCap[p.tool]:366)&&!p.shape&&!p.stamp&&!p.ribbon&&!p.prism)
     if(p.prism!==undefined){
      need(obj.version>=8&&d.starSky&&p.tool===5&&p.color&&!p.nib&&!p.edit&&!p.letter&&!p.ribbon&&!p.shape&&!p.stamp&&p.tip===undefined)
      const u=p.prism
@@ -207,6 +213,15 @@ function checkProject(obj){
     need(p.ribbon===undefined||p.ribbon===true&&p.tool===5&&!p.nib)
     if(p.tip!==undefined)need(isTip(p.tip)&&p.tool===5&&!p.nib&&!p.from&&!p.shape&&!p.design&&!p.stamp&&!p.clear&&!p.ribbon)
     need(p.layer===undefined||integer(p.layer,0,obj.version>=7?5:1))
+    if(p.spawn!==undefined){
+     need(obj.version>=11&&group[0]===p&&p.tool<4&&p.spawn?.after?.active===p.spawn?.before?.active&&p.spawn?.kind==='add')
+     Atelier.verify(p.spawn,p.layer,need,liveSheets)
+    }
+    if(p.playInk!==undefined)need(obj.version>=11&&hasRef&&p.tool<4&&p.color&&!p.recipe&&Array.isArray(p.playInk)&&p.playInk.length===9&&p.playInk.every(c=>Array.isArray(c)&&c.length===3&&c.every(v=>integer(v,0,255))))
+    if(p.edit?.kind==='source'){
+     need(obj.version>=11&&++refCount<=32&&validateSource(p.edit)&&['','manual','source'].includes(p.edit.prior)&&(refBytes+=p.edit.bytes.length)<=48*1024*1024)
+     hasRef=true
+    }
     if(p.edit!==undefined){
      need(obj.version>=7&&++changes<=512&&group.length===1&&p.tool===5&&p.layer!==undefined&&p.letter===undefined&&
       !p.clear&&!p.shape&&!p.stamp&&p.tip===undefined&&!p.nib&&!p.from&&!p.ribbon)

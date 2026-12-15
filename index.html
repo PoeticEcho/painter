@@ -19,6 +19,10 @@
 </header><button id="saveAlert" hidden>자동 저장이 멈췄어요 · 작품 파일로 저장하기</button>
 <main>
 <div id="stage" role="region" aria-label="그림 캔버스"><div id="sizeHint" hidden><div id="sizeRing"></div><output id="sizeValue"></output></div><div id="frame"><canvas id="art"></canvas><img id="signatureLayer" hidden alt=""><canvas id="guide"></canvas><div id="mesh"></div><div id="axis"></div><svg id="shapeGuide" hidden preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round"/></svg><div id="cursor"></div></div></div>
+<nav id="playBar" hidden aria-label="물감 놀이 색 선택">
+<button id="playDirect">내 색</button><button id="playImage">그림 색</button>
+<span id="playChange" hidden><canvas id="playMini" title="누르고 원본 보기"></canvas><button id="swapRef">바꾸기</button></span>
+<button id="playView" title="누르고 원래 그림 보기">원작 보기</button><button id="playWipe" title="놀이만 지우기">비우기</button></nav>
 <footer>
 <div id="inkGroup"><button id="inkButton" title="색 고르기"><span class="inkDot"></span></button><button id="sizeButton" title="크기와 최대 크기 조절"><strong id="currentTool">펜</strong><small id="currentSize"></small></button></div>
 <div id="dock"><nav id="families"><button id="writeTab" data-i="penTip">그리기</button><button id="impactTab" data-i="mallet">물감 놀이</button></nav>

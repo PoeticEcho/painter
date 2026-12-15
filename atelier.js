@@ -37,7 +37,7 @@ const Atelier=(()=>{
  function apply(view,p){
   const e=p.edit,i=p.layer
   if(e.kind==='pick'){SelectionRoom.transfer(view,i,e);return}
-  if(e.kind==='order')return
+  if(e.kind==='order'||e.kind==='source')return
   if(view.extra?.[i])delete view.extra[i]
   if(e.kind==='photo')CutPhoto.apply(view,i,e)
   if(e.kind==='duplicate'){
@@ -65,6 +65,7 @@ const Atelier=(()=>{
   try{apply(paint,p)}catch{replay();note('이 작업을 마칠 수 없어요. 그림을 저장하고 다시 시도해 주세요.');return}
   navigate(e,true);paint.light()
   historyList.push([p]);paintedSamples++;future=[];original(false);controls();save()
+  if(e.kind==='remove')playRoom?.navigate(p,true)
   if(stay)layerMenu()
   else dialog.close()
  }
@@ -97,6 +98,7 @@ const Atelier=(()=>{
   commit(e,i,kind!=='photo')
  }
  function verify(e,i,need,live){
+  if(e?.kind==='source'){need(live.has(i));return}
   need(e&&['add','duplicate','photo','remove','order','pick'].includes(e.kind))
   if(e.kind==='pick'){
    need(!e.before&&!e.after&&live.has(i)&&SelectionRoom.valid(e));return

@@ -4,7 +4,7 @@ const root=path.join(__dirname,'..')
 const folder=fs.existsSync(path.join(root,'index.html'))?root:path.join(root,'dist')
 // Keep the standalone source modules editable, but require just two render-blocking files.
 const groups={
- js:'brush-io codec history journal smart-fill paint pigment sound pens pen-input app kids stickers wonder patterns studio credits signature lettering atelier cut-photo selection sheets project brushes vault offline toolbox workspace bucket-ui fluid lab bridge',
+ js:'brush-io codec history journal smart-fill paint pigment sound pens pen-input app kids stickers wonder patterns studio credits signature lettering atelier cut-photo selection sheets project brushes vault offline toolbox workspace bucket-ui fluid lab boards bridge play-source',
  css:'style kids studio desk wonder brushes vault atelier patterns toolbox workspace lab'
 }
 const bundled=new Set()

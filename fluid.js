@@ -6,7 +6,8 @@ const paintFill=Float32Array.from({length:4097},(_,i)=>.32*(i/4096)**100)
 // at display resolution. Neither the view's dimensions nor the animation affect scoring.
 function pigmentBoard(view,config,quality=1){
  const low=typeof navigator!=='undefined'&&(navigator.deviceMemory<=2||navigator.hardwareConcurrency<=2)
- const W=low?224:352,H=W*9/16,N=W*H
+ const fast=typeof navigator!=='undefined'&&navigator.hardwareConcurrency>=8&&navigator.deviceMemory>=8
+ const W=low?224:quality!==1?352:fast?704:528,H=W*9/16,N=W*H
  const ctx=view.getContext('2d'),z=new Float32Array(N),sx=z.slice(),sy=z.slice(),vx=z.slice(),vy=z.slice()
  const rgb=new Float32Array(N*3),mask=z.slice(),stepMap=z.slice()
  let field=new Float32Array(N*8),next=field.slice(),frame=0,ticks=0,still=false,slow=0
@@ -20,7 +21,7 @@ function pigmentBoard(view,config,quality=1){
   // Keep pigment mass and hit testing independent of display density.
   // Normal mode keeps a full-resolution surface on low-power devices too.
   const high=quality===1
-  const target=high?clamp(Math.ceil(w*Math.max(2.5,dpr)),1280,2560):clamp(Math.ceil(w*Math.max(1.5,dpr)),768,1600)
+  const target=high?clamp(Math.ceil(w*Math.max(2.5,dpr)),1280,fast?3840:2560):clamp(Math.ceil(w*Math.max(1.5,dpr)),768,1600)
   const live=high?(slow>=2||low?768:1280):(slow>=2||low?512:800)
   const width=16*Math.ceil((moving?Math.min(target,live):target)/16)
   if(!image||width!==view.width){
@@ -31,14 +32,14 @@ function pigmentBoard(view,config,quality=1){
  // Sample pigment mass in a small circular contact area. Read the field
  // before gloss, relief and paper transparency. Normalized coordinates
  // remain aligned when the drawing buffer or viewport changes size.
- function sample(u,v){
+ function sample(u,v,reach=.009){
   if(!(u>=0&&u<=1&&v>=0&&v<=1))return null
   const x=u*W-.5,y=v*H-.5,i=Math.floor(x),j=Math.floor(y)
   if(i<0||j<0||i>=W-1||j>=H-1)return null
   const k=i+j*W,a=x-i,b=y-j
   const height=(1-b)*((1-a)*z[k]+a*z[k+1])+b*((1-a)*z[k+W]+a*z[k+W+1])
   if(height<.043)return null
-  const q=Array(8).fill(0),rad=.009*W
+  const q=Array(8).fill(0),rad=reach*W
   for(let row=Math.max(0,Math.ceil(y-rad));row<=Math.min(H-1,y+rad);row++){
    for(let col=Math.max(0,Math.ceil(x-rad));col<=Math.min(W-1,x+rad);col++){
     const weight=1-((x-col)**2+(y-row)**2)/(rad*rad)
@@ -174,14 +175,14 @@ function pigmentBoard(view,config,quality=1){
   for(let j=0;j<len;j++){
    const [x0,y0]=path[j],[x1,y1]=path[j+1]
    const dx=x1-x0,dy=y1-y0,dist2=dx*dx+dy*dy||.00001
-   const R=radius*1.29
+   const R=radius*1.52
    const xMin=Math.max(2,Math.floor(Math.min(x0,x1)-R)),xMax=Math.min(W-3,Math.ceil(Math.max(x0,x1)+R))
    const yMin=Math.max(2,Math.floor(Math.min(y0,y1)-R)),yMax=Math.min(H-3,Math.ceil(Math.max(y0,y1)+R))
    for(let y=yMin;y<=yMax;y++)for(let x=xMin;x<=xMax;x++){
     const u=clamp(((x-x0)*dx+(y-y0)*dy)/dist2),t=(j+u)/len
     const xx=x-x0-u*dx,yy=y-y0-u*dy
     const taper=t>.62?Math.pow((1-t)/.38,.69):1
-    const w=radius*(.016+taper*(.97+.1*Math.sin(8*t+1)+.025*Math.cos(32*t)))
+    const w=radius*((path[j][2]??1)*(1-u)+(path[j+1][2]??1)*u)*(.016+taper*(.97+.1*Math.sin(8*t+1)+.025*Math.cos(32*t)))
     const d2=(xx*xx+yy*yy)/(w*w)
     if(d2>=1)continue
     const k=y*W+x
@@ -254,7 +255,7 @@ function pigmentBoard(view,config,quality=1){
   if(!drag)return
   const {points,c,before,length}=drag
   let path
-  if(length<W*.035)path=pathFor(seq,...points[0],.54)
+  if(length<W*.035)path=pathFor(seq,points[0][0],points[0][1],.54)
   else{
    const n=Math.min(80,Math.max(6,Math.ceil(length/4)))
    let j=1,dist=0
@@ -262,7 +263,7 @@ function pigmentBoard(view,config,quality=1){
     const target=length*i/n
     while(j<points.length-1&&dist+points[j][2]<target)dist+=points[j++][2]
     const a=points[j-1],b=points[j],t=clamp((target-dist)/b[2])
-    return [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]
+    return [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1]),a[3]+t*(b[3]-a[3])]
    })
   }
   const mass=ribbon(path,W*.055)
@@ -270,17 +271,19 @@ function pigmentBoard(view,config,quality=1){
   for(let k=0;k<N;k++)field[8*k+c]=before[k]+mask[k]*scale
   draw(!done)
  }
- function extend(c,xy,limit){
+ function extend(c,xy,limit,pressure=.5){
+  const now=performance.now(),size=.7+.6*clamp(pressure)
   if(!limit)return 0
   if(!drag){
    finish();stop()
    const before=new Float32Array(N)
    for(let k=0;k<N;k++)before[k]=field[k*8+c]
-   drag={c,points:[xy],length:0,before,drops:1}
+   drag={c,points:[[...xy,0,size]],now,length:0,before,drops:1}
   }else{
    const a=drag.points.at(-1),d=Math.hypot(xy[0]-a[0],xy[1]-a[1])
    if(d>=1.3&&drag.length<W*1.6){
-    drag.points.push([...xy,d]);drag.length+=d
+    const speed=d*1000/W/Math.max(1,now-drag.now)
+    drag.points.push([...xy,d,.6*a[3]+.4*size*(1-.22*clamp(speed/2))]);drag.now=now;drag.length+=d
     drag.drops=Math.min(limit,8,1+Math.floor(drag.length/(W*.205)))
    }
   }
@@ -352,10 +355,11 @@ function pigmentBoard(view,config,quality=1){
     for(const [c,data] of f.parts){
      if(data.length===N){for(let k=0;k<N;k++)field[8*k+c]=data[k];continue}
      // Reopen a board after a change of device quality tier.
-     const oldW=data.length===224*126?224:352,oldH=oldW*9/16
+     const oldW=Math.round(Math.sqrt(data.length*16/9)),oldH=oldW*9/16
      for(let y=0;y<H;y++)for(let x=0;x<W;x++)
       field[8*(y*W+x)+c]=data[Math.floor((y+.5)*oldH/H)*oldW+Math.floor((x+.5)*oldW/W)]
     }
+    if(f.parts[0]?.[1].length!==N)reconcile()
    }else field.set(f)
    seq=f.seq||0;draw()},
   xy(e){

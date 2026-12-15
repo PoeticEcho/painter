@@ -11,6 +11,29 @@ function paintLab(root,host){
  const str=q=>q.map((a,i)=>a?P.names[i]+' '+a/4:'').filter(Boolean).join(' · ')
  const tone=q=>P.label(P.rgb(q))
  const recipeTitle=v=>P.pairLabels(v)?.join(' + ')||tone(v.pigmentsQ4)
+ let pins=[],saveTimer
+ function appearance(){
+  const w=Number(get('hudWidth',0)),alpha=Number(get('hudOpacity',100))
+  if(w>=300&&w<=560)root.style.setProperty?.('--panelSize',w+'px')
+  if(alpha>=55&&alpha<=100)root.style.setProperty?.('--panelOpacity',alpha/100)
+ }
+ function brushes(){
+  const {all,recent,active}=host.choices()
+  const stars=get('favouriteBrushes',[])
+  const fav=Array.isArray(stars)?stars.filter(k=>all.some(([id])=>id===k)).slice(0,5):[]
+  const ordered=[...new Set([...fav,...recent,...all.map(a=>a[0])])].map(id=>all.find(a=>a[0]===id)).filter(Boolean)
+  popup('붓 바꾸기','<div class="pl-brushes">'+ordered.map(([id,label],i)=>'<div>'+tag('changeBrush'+i,name(label),active===id?'sel':'')+tag('star'+i,fav.includes(id)?'★':'☆')+'</div>').join('')+'</div>',()=>{
+   ordered.forEach(([id,label],i)=>{
+    on('changeBrush'+i,()=>{$('popup').close();host.choose(id)})
+    $('star'+i).setAttribute('aria-label',label+' 즐겨찾기')
+    on('star'+i,()=>{
+     if(fav.includes(id))fav.splice(fav.indexOf(id),1)
+     else{fav.unshift(id);fav.length=Math.min(5,fav.length)}
+     put('favouriteBrushes',fav);ordered.forEach(([key],j)=>$('star'+j).textContent=fav.includes(key)?'★':'☆')
+    })
+   })
+  })
+ }
  let wetDraft=null,openPickup=null,afterStroke=null,brushChanged=null
  const empty=()=>P.recipe(Q,'water',0,65)
  const which=r=>r.medium.kind==='water'?'수채화':r.medium.kind==='gel'?'유화 · 젤':'유화 · 오일'
@@ -41,7 +64,11 @@ function paintLab(root,host){
  function settings(){
   const toggle=(id,title)=>tag(id,'<span>'+title+'</span><span id="pl-'+id+'State"></span><i aria-hidden="true"></i>','pl-toggle')
   popup('물감실 설정','<div class="pl-config"><strong>물감판 해상도</strong><div class="pl-resolution">'+tag('quality1','고해상도')+tag('quality2','일반')+'</div>'+
-   toggle('quiet','물감 움직임')+toggle('sound','효과음')+toggle('left','왼손 모드')+'</div>',()=>{
+   toggle('quiet','물감 움직임')+toggle('sound','효과음')+toggle('left','왼손 모드')+(host?.choices&&['mix','shelf'].includes(page)?'<label>창 크기 <input type="range" min="300" max="560" id="pl-hudWidth"></label><label>불투명도 <input type="range" min="55" max="100" id="pl-hudOpacity"></label>':'')+'</div>',()=>{
+   for(const id of ['hudWidth','hudOpacity'])if($(id)){
+    $(id).value=Number(get(id,id==='hudWidth'?root.clientWidth:100))
+    $(id).oninput=()=>{put(id,Number($(id).value));appearance()}
+   }
    function sync(){
     for(const [id,value] of [['sound',sound],['quiet',!quiet],['left',leftHand]]){
      $(id).setAttribute('role','switch')
@@ -54,7 +81,14 @@ function paintLab(root,host){
    on('quiet',()=>{quiet=!quiet;put('quiet',quiet);board?.quiet(quiet);sync()})
    on('sound',()=>{sound=!sound;put('sound',sound);sync();chime()})
    on('left',()=>{leftHand=!leftHand;put('left',leftHand);sync();host?.align?.()})
-   for(const i of [1,2])on('quality'+i,()=>{quality=i;put('quality',i);board?.quality(i);sync()})
+   for(const i of [1,2])on('quality'+i,()=>{if(quality===i)return
+    quality=i;put('quality',i)
+    if(board&&page==='mix'){
+     const surface=board.snapshot(true)
+     board.destroy();board=pigmentBoard($('pool'),()=>r,i);board.quiet(quiet);board.restore(surface)
+     persist()
+    }else board?.quality(i)
+    sync()})
    sync()
   })
  }
@@ -82,13 +116,20 @@ function paintLab(root,host){
  }
  function persist(){
   if(page==='game'){game.q=r.pigmentsQ4.slice();put('game',game);put('stats',stats)}
-  if(page==='mix'){draft=clone(r);put('draft',draft)}
+  if(page==='mix'){draft=clone(r);put('draft',draft);if(host){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{if(!hand&&!hold)rememberSurface()},900)}}
  }
  function rememberSurface(){
   if(page==='mix'&&board){
    const field=P.valid(r)?board.snapshot(true):null
    wetDraft=field?{field,q:r.pigmentsQ4.slice()}:null
-   host?.remember?.(clone(r),field)
+   clearTimeout(saveTimer);saveTimer=null
+   let thumb=''
+   if(field&&host&&typeof canvas==='function'){
+    const cv=canvas(192,108),ctx=cv.getContext('2d')
+    ctx.fillStyle='#fffaf2';ctx.fillRect(0,0,192,108);ctx.drawImage($('pool'),0,0,192,108)
+    thumb=cv.toDataURL('image/jpeg',.86)
+   }
+   host?.remember?.(clone(r),field,clone(pins),thumb)
   }
  }
  function stop(){
@@ -100,7 +141,7 @@ function paintLab(root,host){
   root.classList?.toggle('pl-left',!!leftHand)
   const hud=host?.layout&&(next==='mix'||next==='shelf')
   if(host?.layout)root.classList.remove('pl-sampling','pl-onMedia')
-  const top=hud?'<div class="pl-handle"><div id="pl-grip" title="끌어서 이동 · 두 번 눌러 위치 초기화"><i></i>내 물감판</div>'+tag('prefs','설정')+tag('fold','−')+tag('close','×')+'</div>'+
+  const top=hud?'<div class="pl-handle"><div id="pl-grip" title="끌어서 이동 · 두 번 눌러 위치 초기화"><i></i>내 물감판</div>'+tag('brushes','붓')+tag('book','보관함')+tag('prefs','설정')+tag('fold','−')+tag('close','×')+'</div>'+
    '<div class="pl-nav">'+tag('quick','찍어서 쓰기')+tag('mix','색 섞기',next==='mix'?'sel':'')+tag('shelf','내 물감',next==='shelf'?'sel':'')+'</div>':''
   root.innerHTML=`<div class="pl-wrap pl-page-`+next+`">`+(top||`<div class="pl-head">
   <button id="pl-brand" aria-label="색 맞추기 홈"><span class="pl-icon"></span><span class="pl-word">Impasto</span></button>
@@ -115,7 +156,12 @@ function paintLab(root,host){
    else say('먼저 아래 튜브에서 물감을 짜 보세요.')
   })
   on('shelf',()=>showShelf())
-  host?.layout?.(next)
+  on('brushes',brushes)
+  on('book',()=>{rememberSurface();boardLibrary(root,host.snapshot(),b=>{
+   host.stash(host.snapshot())
+   mix(b.recipe,Boards.decode(b),b.pins);openPickup?.(true);if(r.brush.pickup)host.apply(clone(r),true);rememberSurface()
+  },host.previous())})
+  host?.layout?.(next);if(hud)appearance()
   if(hud)$('fold').setAttribute('aria-label','물감판 접기')
   on('prefs',settings)
   if(host){$('close').setAttribute('aria-label','그림으로 돌아가기');on('close',host.close)}
@@ -197,10 +243,10 @@ function paintLab(root,host){
  function play(){
   stop();r=P.recipe(game.q);editor(true)
  }
- function mix(rec,field){
-  stop()
+ function mix(rec,field,points){
+  stop();pins=points||(!rec||rec===host?.current?.()?host?.pins?.():null)||[]
   r=clone(rec||host?.current?.()||draft||empty())
-  if(!field&&wetDraft&&wetDraft.q.every((n,i)=>r.pigmentsQ4[i]===n))field=wetDraft.field
+  if(!host&&!field&&wetDraft&&wetDraft.q.every((n,i)=>r.pigmentsQ4[i]===n))field=wetDraft.field
   editor(false,field||host?.fieldFor?.(r))
  }
  function grade(){
@@ -402,11 +448,11 @@ function paintLab(root,host){
   board=pigmentBoard($('pool'),()=>r,quality);board.quiet(quiet);if(field)board.restore(field)
   else if(!quiz&&P.pair(r.pigmentsQ4))board.layOut()
   else board.even()
-  function snapshot(){return {r:clone(r),field:board.snapshot(true)}}
+  function snapshot(){return {r:clone(r),pins:clone(pins),field:board.snapshot(true)}}
   function mark(){undo.push(snapshot());if(undo.length>12)undo.shift();redo=[]}
   function restore(from,to){
    if(!from.length||hold||hand)return
-   to.push(snapshot());const prev=from.pop();r=prev.r;board.restore(prev.field);refresh()
+   to.push(snapshot());const prev=from.pop();r=prev.r;pins=prev.pins;board.restore(prev.field);refresh()
   }
   function replace(q){mark();r.pigmentsQ4=q.slice();board.even();refresh()}
   function add(i,n,xy,commit=true,repeat=0){
@@ -467,7 +513,7 @@ function paintLab(root,host){
 
   on('undo',()=>restore(undo,redo));on('redo',()=>restore(redo,undo))
   on('even',()=>{if(hold||hand)return;mark();board.even();refresh()})
-  on('clear',()=>{if(hold||hand)return;mark();r=empty();board.even();refresh()})
+  on('clear',()=>{if(hold||hand)return;mark();r=empty();pins=[];board.even();refresh()})
   const pool=$('pool')
   const hex=color=>'#'+color.map(n=>n.toString(16).padStart(2,'0')).join('').toUpperCase()
   const toPaint=()=>{
@@ -490,12 +536,12 @@ function paintLab(root,host){
    Object.assign(el.style,{left:100*u+'%',top:100*v+'%',background:c?hex(c):'transparent'})
   }
   function hover(e){
-   const point=locationOf(e),color=board.sample(...point)
+   const point=locationOf(e),color=board.sample(...point,host?.reach?.())
    position($('aim'),point,color)
    $('pickHint').textContent=color?(picking.index+1)+'번 · '+P.label(color)+' '+hex(color):'물감 위로 옮겨 주세요'
   }
   function take(pos){
-   const color=board.sample(...pos)
+   const color=board.sample(...pos,host?.reach?.())
    $('aim').hidden=true
    if(!color){$('pickHint').textContent='빈 곳이에요. 물감을 찍어 주세요.';return}
    const {slots,index}=picking
@@ -519,7 +565,7 @@ function paintLab(root,host){
   function loadPicks(){
    const v=sampledRecipe()
    if(!v||!host.apply(v,true)){showPicks();return}
-   r=v;persist()
+   pins=picking.slots.map(s=>s?.pos||null);r=v;persist()
    if(picking.slots.every(Boolean)){picking.fresh=true;picking.index=0}
    showPicks()
   }
@@ -592,7 +638,7 @@ function paintLab(root,host){
    if(open){
     board.stop()
     // A saved brush can have one side replaced even on a fresh palette.
-    const slots=(r.brush.split?r.brush.pickup:null)?.map(color=>({color}))||[null,null]
+    const slots=(r.brush.split?r.brush.pickup:null)?.map((color,i)=>({color,pos:pins[i]}))||[null,null]
     if(slots[0]&&P.pairLabels(r)?.length===1)slots[1]=null
     picking={slots,index:0,cursor:[.5,.5],fresh:hud}
     $('autoPair').hidden=!r.brush.pickup
@@ -614,7 +660,7 @@ function paintLab(root,host){
    if(!move){if(!e.repeat)take(picking.cursor);return}
    const pos=picking.cursor.map((n,i)=>clamp(n+move[i]*(e.shiftKey?.055:.01)))
    picking.cursor=pos
-   const color=board.sample(...pos)
+   const color=board.sample(...pos,host?.reach?.())
    position($('aim'),pos,color)
    $('pickHint').textContent=color?P.label(color)+' · Enter로 선택':'빈 곳 · 방향키로 이동'
   }
@@ -672,7 +718,7 @@ function paintLab(root,host){
    if(hand?.id!==e.pointerId)return
    const sampling=hand.sampling;hand=null
    if(sampling){const pos=locationOf(e);take(pos);return}
-   $('redo').disabled=!redo.length
+   $('redo').disabled=!redo.length;persist()
   }
   pool.onpointercancel=pool.onlostpointercapture=e=>{if(hand?.id===e.pointerId){
    const sampling=hand.sampling;hand=null
@@ -734,7 +780,7 @@ function paintLab(root,host){
      Object.assign(hold.ghost.style,{left:e.clientX+'px',top:e.clientY+'px'})
      if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)return
      if(!hold.preview&&!hold.n)hold.before=snapshot()
-     const drops=board.extend(i,board.xy(e),Math.min(8-hold.n,Math.floor((1024-r.pigmentsQ4[i])/4)))
+     const drops=board.extend(i,board.xy(e),Math.min(8-hold.n,Math.floor((1024-r.pigmentsQ4[i])/4)),e.pressure||.5)
      if(!drops)return
      hold.preview=true;$('guide').hidden=true
      $('total').textContent='짜는 중  +'+drops+'방울'
@@ -745,7 +791,7 @@ function paintLab(root,host){
     const rect=pool.getBoundingClientRect()
     const inside=e.clientX>=rect.left&&e.clientX<rect.right&&e.clientY>=rect.top&&e.clientY<rect.bottom
     if(hold.preview&&inside){
-     board.extend(i,board.xy(e),Math.min(8-hold.n,Math.floor((1024-r.pigmentsQ4[i])/4)))
+     board.extend(i,board.xy(e),Math.min(8-hold.n,Math.floor((1024-r.pigmentsQ4[i])/4)),e.pressure||.5)
      const n=board.endDrag(true)
      if(!hold.n){undo.push(hold.before);if(undo.length>12)undo.shift();redo=[]}
      hold.preview=false;r.pigmentsQ4[i]+=4*n;if(!hold.n)refresh()
@@ -959,7 +1005,7 @@ function paintLab(root,host){
  document.addEventListener?.('visibilitychange',invisible)
  window.addEventListener('orientationchange',release)
  window.addEventListener('blur',release)
- return {painted(){afterStroke?.()},brushChanged(){brushChanged?.()},open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host){
+ return {flush(){if(!hand&&!hold&&saveTimer)rememberSurface()},painted(){afterStroke?.()},brushChanged(){brushChanged?.()},open(next,rec){if(host)shelf=host.shelf();if(next==='pickup'&&host){
     mix(rec);if(P.sum(r.pigmentsQ4))openPickup(true)
    }else if(next==='mix')mix(rec);else if(next==='shelf')showShelf();else home()},
   destroy(){stop();document.removeEventListener?.('visibilitychange',invisible);window.removeEventListener('orientationchange',release);window.removeEventListener('blur',release);root.onkeydown=null;ac?.close().catch(()=>{});root.replaceChildren()}}

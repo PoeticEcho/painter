@@ -391,3 +391,58 @@ body.leftRail #paintLab.pl-hud{right:auto;left:calc(var(--rail) + 9px + env(safe
  #paintLab.pl-hud .free.pl-material .pl-range input{height:20px}
  #paintLab.pl-hud.pl-sampling .pl-picking .pl-main .pl-well{height:85px}
 }
+
+#playBar{display:flex;align-items:center;position:fixed;z-index:5;top:calc(var(--bar) + 10px + env(safe-area-inset-top));left:calc(var(--rail) + 10px);gap:3px;padding:5px;background:#242429f5;border:1px solid #ffffff21;border-radius:17px;box-shadow:0 4px 15px #0003;color:white}
+#playBar button{min-height:39px;background:#39393e;border:0;color:#f8f5f2;padding:0 13px;font-size:14px;border-radius:12px;touch-action:none}
+#playBar button[aria-pressed=true]{background:#25544e;color:#b4fff1;box-shadow:inset 0 0 0 1px #52847c}
+#playBar button:disabled{display:none}
+#playBar #playWipe{color:#ffb796}
+#playChange{display:flex;align-items:center;gap:2px}
+#playMini{width:35px;height:35px;border-radius:9px;margin:0 3px;touch-action:none}
+#playPeek{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:10;background:white}
+.srcGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.srcGrid button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px 4px}
+.srcGrid canvas,.srcGrid svg{width:90px;height:60px;border-radius:9px}
+#refFit{display:block;max-width:100%;max-height:38dvh;margin:0 auto 10px;touch-action:none;background:#74747c}
+#refScale{width:100%}
+@media(max-width:680px){#playBar{left:5px;top:calc(var(--bar) + 5px + env(safe-area-inset-top));padding:3px;gap:2px}#playBar button{padding:0 6px;font-size:12px;min-height:36px}#playMini{width:26px;height:26px;margin:0}#playBar #playView{max-width:42px;line-height:14px}}
+
+
+#paintLab .boardBook{position:fixed;inset:0;margin:auto;padding:16px;width:min(400px,94vw);max-height:85dvh;overflow:auto;overscroll-behavior:contain;border:1px solid #ffffff24;border-radius:22px;color:#fffcfa;background:#2b2b30;box-shadow:0 12px 56px #0007}
+.boardBook::backdrop{background:#10111766}
+.boardBook header,.boardBook section,.bk-actions,.bk-status,#paintLab .boardBook .openBoard{display:flex;gap:7px;align-items:center;justify-content:space-between}
+#paintLab .boardBook header{position:static;background:none;height:auto;padding:0;margin:0 0 12px;font-size:18px}
+#paintLab .boardBook section{background:#222227;border-radius:14px;padding:9px;gap:10px}
+#paintLab .boardBook section>div{min-width:0;flex:1}
+#paintLab .boardBook img{width:40%;aspect-ratio:16/9;object-fit:cover;background:#fffaf2;border-radius:10px}
+#paintLab .boardBook input{width:100%;height:38px;border:none;border-radius:9px;background:#414148;padding:6px 9px;color:white;font-size:15px;min-width:0}
+#paintLab .boardBook button{background:#414148;padding:7px 10px;font-size:13px;min-height:36px;flex:none;border-radius:10px;color:#faf8f7}
+#paintLab .boardBook #bk-store{width:100%;margin-top:5px;background:#ff996e;color:#2a1916;font-weight:700}
+#paintLab .boardBook .openBoard{width:100%;background:transparent;text-align:left;font-size:15px;padding:0;gap:12px}
+#paintLab .boardBook .openBoard span{flex:1;overflow-wrap:anywhere}
+.boardBook small,.bk-status{font-size:12px;color:#a6e5d7}
+.bk-status{margin:12px 0}
+#paintLab .boardBook article{padding:11px;background:#202024;border-radius:15px;margin-top:8px}
+.bk-actions{margin-top:9px;flex-wrap:wrap}
+#paintLab .boardBook .bk-actions button{flex:1;padding:7px 4px;white-space:nowrap}
+#paintLab .boardBook .bk-actions button:last-child{color:#ffb499}
+#paintLab.pl-hud #pl-book{padding-inline:6px;font-size:12px;color:#a8eadb}
+#paintLab.pl-hud .pl-handle #pl-grip{min-width:0;white-space:nowrap}
+
+#paintLab.pl-hud .pl-handle #pl-book{font-size:12px;width:49px;background:#ffffff0c}
+
+#paintLab.pl-hud:not(.pl-folded){width:min(var(--panelSize,clamp(350px,34vw,410px)),calc(100vw - var(--rail) - 15px))}
+#paintLab.pl-hud:not(:hover,:focus-within){opacity:var(--panelOpacity,1)}
+#paintLab.pl-hud .pl-handle #pl-brushes{font-size:13px;color:#ffbc99;background:#ff996e15}
+#paintLab.pl-hud.pl-folded .pl-handle #pl-brushes,#paintLab.pl-hud.pl-folded .pl-handle #pl-book{display:none}
+#paintLab .pl-config label{display:flex;align-items:center;gap:12px;justify-content:space-between;font-size:14px;font-weight:700}
+#paintLab .pl-config input{accent-color:#ff996e;width:65%;height:32px}
+#paintLab .pl-brushes{display:grid;gap:6px;max-height:60dvh;overflow:auto}
+#paintLab .pl-brushes>div{display:grid;grid-template-columns:1fr 48px;gap:5px}
+#paintLab .pl-brushes button:last-child{color:#ffcb82;font-size:19px}
+@media(max-width:650px){
+ #paintLab.pl-hud:not(.pl-folded){width:min(var(--panelSize,342px),calc(100vw - 16px))}
+ #paintLab.pl-hud .pl-handle #pl-grip{font-size:13px;gap:4px}
+}
+@media(max-width:365px){#paintLab.pl-hud .pl-handle #pl-grip{font-size:0}}
+

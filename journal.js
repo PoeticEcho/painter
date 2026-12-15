@@ -101,7 +101,7 @@ const Journal=(()=>{
    let n=0,regions=0
    do{
     const g=groups[index++]
-    n+=g.length;regions+=g[0]?.region?.data.length||0
+    n+=g.length;regions+=g[0]?.region?.data.length||g[0]?.edit?.bytes?.length||0
    }while(index<groups.length&&n<1024&&regions<131072)
    const list=groups.slice(head,index)
    // A partial block used to repack all its earlier strokes on every tap.
@@ -187,6 +187,7 @@ const Journal=(()=>{
  }
  async function flush(){while(running)await running}
  async function archive(){
+  if(typeof PaintBridge!=='undefined')PaintBridge.flush?.()
   await flush()
   try{await store(true)}catch(e){warn(e);throw e}
  }
